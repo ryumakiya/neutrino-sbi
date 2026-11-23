@@ -1,0 +1,21 @@
+name: neutrino-sbi
+channels:
+  - pytorch
+  - nvidia
+  - conda-forge
+dependencies:
+  - python=3.10
+  - numpy
+  - scipy
+  - h5py
+  - matplotlib
+  - cython
+  - pytorch
+  - pytorch-cuda=12.1
+  - pip
+  - pip:
+      - sbi
+      - emcee
+      # - ltu-ili   # alternative to sbi
+      # Pylians3: install from the local checkout, e.g.
+      #   pip install -e ~/Pylians3
