@@ -167,3 +167,4 @@
     - (2) pySpectrum との絶対的な規格化(定数倍の差)の対応
     - (3) グリッドへの割り当て方。pySpectrum の割り当て(4次の補間+インターレース)を使うか、PolyBin3D 側で TSC を使うか
     - (4) コンパイルのキャッシュ(JAX の persistent cache)
+- **00:15 ユーザーの判断:GPU(PolyBin3D)の件は保留する。** B0 は pySpectrum(CPU、Nmax=26)のまま続ける。
