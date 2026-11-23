@@ -12,10 +12,18 @@ dependencies:
   - cython
   - pytorch
   - pytorch-cuda=12.1
+  - fftw
+  - pyfftw
+  - gfortran
+  - astropy
+  - meson-python
+  - meson
+  - ninja
+  - pkg-config
   - pip
   - pip:
       - sbi
       - emcee
       # - ltu-ili   # alternative to sbi
-      # Pylians3: install from the local checkout, e.g.
-      #   pip install -e ~/Pylians3
+      # Pylians3 (local checkout):  pip install ~/Pylians3
+      # pySpectrum (Hahn+2020 B0):  pip install --no-build-isolation git+https://github.com/changhoonhahn/pySpectrum.git
