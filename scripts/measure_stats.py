@@ -26,7 +26,11 @@ for i in range(args.first, args.last + 1):
     tab = os.path.join(halo_dir(args.set, i), "groups_004", "group_tab_004.0")
     if os.path.exists(out) or not os.path.exists(tab):
         continue
-    cat = read_halos(args.set, i)
+    try:
+        cat = read_halos(args.set, i)
+    except (ValueError, OSError) as e:  # e.g. file still being written by Globus
+        print(args.set, i, "skipped (incomplete?):", e, flush=True)
+        continue
     res = {"nhalo": len(cat.mass)}
     for ax in args.axes:
         pos = to_redshift_space(cat, axis=ax)

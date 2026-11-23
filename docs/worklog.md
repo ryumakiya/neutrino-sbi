@@ -79,3 +79,6 @@
   - Snapshots/latin_hypercube_nwLH/<i>/Cosmo_params.dat の 2000 本。
   - 保存先はハローと同じフォルダ。
   - タスクID 3a724bde-e740-11f1-9d1d-0affc602d875。
+- **22:30 measure_stats.py を修正**
+  - Globus が書き込み途中のカタログを読むと readfof が ValueError で止まっていた。今は、その実現を飛ばして続けるようにしてある。飛ばしたものは次に再実行したときに測られる。
+  - nwLH の一括測定はやり直して実行中。
