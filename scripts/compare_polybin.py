@@ -15,12 +15,14 @@ import PolyBin3D as pb
 
 S = "/mnt/d_drive/quijote_data/samples/"
 field = sys.argv[1]
-L, N = 1000.0, 360
+L = 1000.0
+N = int(sys.argv[2]) if len(sys.argv) > 2 else 360  # 256 is exact for k<=0.5 (no aliasing of k1+k2+k3)
 kf = 2 * np.pi / L
 edges = kf * (3 * np.arange(1, 28) - 1.5)  # 27 edges -> 26 bins, centres 3j k_f
 
 if field == "pyspectrum":
-    delta = np.load(S + "fid0_delta_pyspectrum_real.npy").astype(np.float64)
+    fn = "fid0_delta_pyspectrum_real.npy" if N == 360 else f"fid0_delta_pyspectrum_real_{N}.npy"
+    delta = np.load(S + fn).astype(np.float64)  # Fourier-truncated copy for N<360
     window = "none"   # pySpectrum's fcomb already deconvolves its window
 else:
     delta = np.load(S + "fid0_delta_pylians_tsc.npy").astype(np.float64)
@@ -59,4 +61,4 @@ for lo, hi in [(0, 0.1), (0.1, 0.2), (0.2, 0.3), (0.3, 0.4), (0.4, 0.5)]:
     m = (kmaxside > lo) & (kmaxside <= hi)
     if m.any():
         print(f"  k_max side in ({lo},{hi}]: n={m.sum():4d}  median {np.median(rel[m]):+.2e}  max|.| {np.max(abs(rel[m])):.2e}")
-np.savez(S + f"polybin_vs_pyspectrum_{field}.npz", b0_pb=a, b_ref=b, rel=rel, ks=ks[:, idx])
+np.savez(S + f"polybin_vs_pyspectrum_{field}_{N}.npz", b0_pb=a, b_ref=b, rel=rel, ks=ks[:, idx])
