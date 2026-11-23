@@ -28,7 +28,7 @@ for i in range(args.first, args.last + 1):
         continue
     try:
         cat = read_halos(args.set, i)
-    except (ValueError, OSError) as e:  # e.g. file still being written by Globus
+    except (ValueError, OSError, IndexError) as e:  # e.g. file still being written by Globus
         print(args.set, i, "skipped (incomplete?):", e, flush=True)
         continue
     res = {"nhalo": len(cat.mass)}

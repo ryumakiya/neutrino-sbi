@@ -30,7 +30,7 @@ for i in range(args.first + args.worker, args.last + 1, args.nworkers):
         continue
     try:
         cat = read_halos(args.set, i)
-    except (ValueError, OSError) as e:
+    except (ValueError, OSError, IndexError) as e:
         print(args.set, i, "skipped (incomplete?):", e, flush=True)
         continue
     bk = bispectrum_monopole(to_redshift_space(cat, axis=args.axis), nthreads=1)
