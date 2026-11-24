@@ -98,3 +98,43 @@ def train_compressor(x_tr, y_tr, x_va, y_va, device="cpu", lr=1e-3, weight_decay
     model.load_state_dict(best_state)
     model.eval()
     return model, best
+
+
+# ---------------------------------------------------------------------------
+# MOPED / linear score compression with derivatives from a quadratic emulator fitted to the
+# latin hypercube (all 7 parameters incl. w, ZA ICs, consistent with the training set).
+# t = dmu/dtheta(theta0)^T C^-1 (x - mu(theta0)); C from the public fiducial sims (Hartlap).
+# ---------------------------------------------------------------------------
+def _quad_features(u):
+    n, p = u.shape
+    cols = [np.ones(n)] + [u[:, i] for i in range(p)]
+    cols += [u[:, i] * u[:, j] for i in range(p) for j in range(i, p)]
+    return np.stack(cols, axis=1)
+
+
+class QuadraticEmulator:
+    """Per-element quadratic polynomial mean model mu(theta) fitted by least squares."""
+
+    def __init__(self, theta, X, lo, hi):
+        self.lo, self.hi = np.asarray(lo), np.asarray(hi)
+        A = _quad_features(self._u(theta))
+        self.coef, *_ = np.linalg.lstsq(A, X, rcond=None)
+
+    def _u(self, theta):
+        return (np.atleast_2d(theta) - self.lo) / (self.hi - self.lo) * 2 - 1
+
+    def mean(self, theta):
+        return _quad_features(self._u(theta)) @ self.coef
+
+    def jacobian(self, theta0, eps=1e-4):
+        theta0 = np.asarray(theta0, float)
+        J = []
+        for k in range(len(theta0)):
+            d = np.zeros_like(theta0); d[k] = eps * (self.hi[k] - self.lo[k])
+            J.append((self.mean(theta0 + d)[0] - self.mean(theta0 - d)[0]) / (2 * d[k]))
+        return np.array(J)  # (n_params, n_data)
+
+
+def moped_from_emulator(theta, X, lo, hi, theta0, cov_sims):
+    emu = QuadraticEmulator(theta, X, lo, hi)
+    return ScoreCompressor(emu.mean(theta0)[0], emu.jacobian(theta0), hartlap_precision(cov_sims)), emu
