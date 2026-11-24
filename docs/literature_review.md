@@ -49,17 +49,37 @@ paper or docs. "Interpretation" is our own reasoning.
   - Use an expected-coverage test with HPD regions, together with an information measure.
   - Ensembles help but do not guarantee conservativeness.
   - Global coverage does not ensure local calibration.
-- **Min et al. 2024 (arXiv:2404.09483):**
-  - Uses the same nwLH halos (z=0.5, RSD) with CNN and MLP regression.
-  - Mν regression R² is only ≈0.04. Our MLP compressor gives R² = 0.06 for Mν from P0, P2, which
-    is consistent with this.
+- **Min et al. 2024 (arXiv:2404.09483, v3):**
+  - Data (Sec. II): FoF halos from "LHνw simulations, a subset of 2000 simulations" (= our nwLH).
+    z = 0.5 (not z = 0), RSD along the line of sight, halo number density fixed at 2×10⁻⁴.
+    1710 usable cubes: 1500 for training, 210 for testing.
+  - Result (Sec. IV, the paragraph after Fig. 7): "none of the five models perform well for
+    predicting Ω_b, M_ν, and w, with the highest R² values only reaching 0.152, 0.037, and 0.196".
+    The 0.037 is the best of five models (CNNs on the field, CNN+FC with statistics, and RF on
+    statistics). Which model gives it is not stated in the text.
+  - Same paragraph: "these parameters do not visibly imprint unique features in LSS in our
+    simulation mocks and also degenerate with other parameters". The abstract also lists n_s as
+    poorly predicted.
+  - Our MLP compressor gives R² = 0.06 for Mν from P0, P2 (z = 0), which is consistent with this.
 - **Thiele et al. 2023 (arXiv:2307.07555):**
   - Mν SBI on BOSS using its own simulations.
   - Uses MOPED compression, then NRE.
   - Splits training and validation *by cosmology* to avoid hidden over-fitting.
-- **Wilson & Bean 2024 (arXiv:2406.06067) and Coulton & Wandelt 2023 (arXiv:2305.08994):** noise
-  in Fisher derivatives biases σ(Mν) low. Halo-P σ(Mν) ranges from 0.25 to 0.95 eV depending on
-  the derivative scheme.
+- **Wilson & Bean 2024, "Fisher's Mirage" (arXiv:2406.06067, v1):**
+  - Abstract: noisy derivatives bias Fisher forecasts so that marginalized constraints are
+    "significantly tighter than the noise-free limit". Mν is "more prone to noise" because
+    higher-order forward-difference schemes are used. For Mν the predicted constraints "can be
+    akin to those purely from a random instance of statistical noise even using (1Gpc/h)^3
+    simulations with N_sims=500 realizations".
+  - Sec. IV.1 (last paragraph): for the real-space halo P(k) (Quijote, N_sims=500, kmax=0.5 per
+    Sec. III.2), marginalized σ(Mν) = {0.25, 0.62, 0.95} eV for derivative schemes {D3, D2a, D1a}.
+    D3 is the Hahn-type 4-point stencil. For the particle P(k) the values are {0.82, 0.77, 0.76}.
+    The spread comes from the derivative scheme at fixed N_sims, not from the number of simulations.
+  - Sec. II: the effect is present for "both two and three-point observables ... power spectrum
+    and bispectrum".
+- **Coulton & Wandelt 2023 (arXiv:2305.08994):** the standard Fisher estimator overestimates
+  information because of derivative noise; a compressed estimator is biased the other way, and
+  combining the two is approximately unbiased. (Taken from a summary; not yet read verbatim.)
 
 ## Consequences for our design (interpretation)
 1. **Test data:** training is on ZA simulations, so test and "observed" data should be ZA too
