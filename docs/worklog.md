@@ -223,3 +223,11 @@
   - fiducial_ZA と Mnu_p/pp/ppp は Zel'dovich(ZA)。Hahn+2020 は、このため Mν の微分の基準に fiducial_ZA を使っている。
   - 学習用の latin_hypercube_nwLH も ZA(Quijote のドキュメントによる)。
   - → 学習(ZA)と比べたり検証したりするときは、fiducial(2LPT)ではなく fiducial_ZA(500 本)を「観測」として使うべきかどうかを検討する。文献の読み直しの結果と合わせて判断する。
+- **23:55 先行論文を読み直した** → docs/literature_review.md
+  - 読んだもの:Hahn+2020 I/II、Quijote 論文、LtU-ILI、Hermans+2022、Min+2024、Thiele+2023、Wilson & Bean 2024。
+  - 設計に響く点(詳しくは literature_review.md の最後):
+    - (1) テストと「観測」には、学習と同じ ZA の fiducial_ZA や Mnu_p を使う。
+    - (2) Mν=0 は学習の prior [0.01,1] の外側。
+    - (3) 回帰型の圧縮器は Mν の情報を落とす。Min+2024 も R²≈0.04 で、私たちの 0.06 と同じ傾向。score/MOPED 圧縮と比べる。
+    - (4) Fisher と比べるときは、パラメータの組、点、prior をそろえる必要がある。
+    - (5) coverage は Mν のビンごとにも見る。
