@@ -213,3 +213,13 @@
     - P0+P2+B0:0.035 eV
   - これまで README と validation.py に「P0+P2+B0 で 0.057 eV」と書いていたが、これは B0 だけの値だった。3つの値に書き換えた(validation.FISHER_SIGMA_MNU)。
   - あわせて論文で確かめたこと:B0 の測り方は pySpectrum、4次の補間+インターレース、Ngrid=360、Δk=3k_f、1898 三角形、B_SN=(P1+P2+P3)/n̄+1/n̄² で、私たちの設定と同じ。共分散は fiducial 15000 本、微分は各 500 本×3方向。P0,P2 の測り方は、読めた範囲の本文には書かれていなかった。
+- **23:30 学習用 latin_hypercube_nwLH の本数を確認した**
+  - Quijote 論文(arXiv:1909.05273、Table 1)では、Mν と w を振る「LHνw」は 5,000 本と書かれている。
+  - Globus(Quijote_simulations2)上で確認したところ、Halos/FoF、Halos/Rockstar、Snapshots の latin_hypercube_nwLH はいずれも **0〜1999 の 2,000 本だけ**だった。Quijote_simulations の方には、このセット自体が無い。
+  - 手元の Cosmo_params.dat は 2000 本で、範囲は Mν 0.01025〜0.99975 eV、w −1.29985〜−0.70015。ドキュメントの範囲 [0.01,1] と一致する。
+  - 2,000 本を超える分は、公開されている場所では見つからなかった。
+- **初期条件の違い(記録)**
+  - fiducial(15000)は 2LPT。
+  - fiducial_ZA と Mnu_p/pp/ppp は Zel'dovich(ZA)。Hahn+2020 は、このため Mν の微分の基準に fiducial_ZA を使っている。
+  - 学習用の latin_hypercube_nwLH も ZA(Quijote のドキュメントによる)。
+  - → 学習(ZA)と比べたり検証したりするときは、fiducial(2LPT)ではなく fiducial_ZA(500 本)を「観測」として使うべきかどうかを検討する。文献の読み直しの結果と合わせて判断する。
