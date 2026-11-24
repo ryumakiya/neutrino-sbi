@@ -34,7 +34,9 @@ paper or docs. "Interpretation" is our own reasoning.
 
 ## Quijote, arXiv:1909.05273 + docs
 - **latin_hypercube_nwLH:**
-  - The docs say 2000 simulations; the paper (older) says 5000. Globus has 0–1999 only.
+  - Count: the paper (arXiv:1909.05273, v1 2019 / v2 2021) says 5000 for "LHνw"; the current docs and
+    Min+2024 say 2000, and Globus (both collections) has only 0–1999. The reason for the difference
+    is not known (not checked with the Quijote team).
   - 512³ CDM + 512³ neutrino particles; ZA initial conditions at z=127.
   - Ranges: Mν ∈ [0.01, 1] eV, w ∈ [−1.3, −0.7], and so on.
   - We verified the Cosmo_params.dat column order (Om, Ob, h, ns, s8, Mnu, w) from the value ranges.
