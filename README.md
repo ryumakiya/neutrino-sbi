@@ -10,8 +10,10 @@ simulation-based inference on the Quijote simulations.
 2. Compress the summary statistics (e.g. score/MOPED-type or learned compression).
 3. Estimate the posterior of Σmν with **neural likelihood estimation (NLE)** using
    normalizing flows.
-4. Compare the resulting constraint with the Fisher forecast
-   σ(Mν) ≈ 0.057 eV (Hahn et al. 2019, arXiv:1909.11107; P0+P2+B0, k_max = 0.5 h/Mpc).
+4. Compare the resulting constraint with the Fisher forecasts of Hahn et al. 2020
+   (arXiv:1909.11107, Table 2, k_max = 0.5 h/Mpc, 1 (Gpc/h)^3, no priors):
+   σ(Mν) = 0.294 eV (P0+P2), 0.054 eV (B0; 0.0572 eV quoted in the abstract),
+   0.035 eV (P0+P2+B0).
 5. Validate calibration, in particular **coverage near Σmν ≈ 0** (the physical boundary).
 
 ## Data (not in this repo)

@@ -29,6 +29,11 @@ def marginal_coverage(samples: np.ndarray, truth: np.ndarray, levels=(0.68, 0.95
     return out
 
 
-def fisher_comparison(sigma_sbi: float, sigma_fisher: float = 0.057) -> float:
-    """Ratio to the Hahn+2020 Fisher forecast sigma(Mnu) for P0+P2+B0, kmax=0.5."""
-    return sigma_sbi / sigma_fisher
+# Hahn et al. 2020 (arXiv:1909.11107) Table 2: sigma(Mnu) [eV], kmax=0.5 h/Mpc, no priors.
+# (The abstract quotes 0.0572 eV for B0 alone.)
+FISHER_SIGMA_MNU = {"P0P2": 0.294, "B0": 0.054, "P0P2B0": 0.035}
+
+
+def fisher_comparison(sigma_sbi: float, probe: str = "P0P2B0") -> float:
+    """Ratio of an SBI sigma(Mnu) to the Hahn+2020 Fisher forecast for the given probe."""
+    return sigma_sbi / FISHER_SIGMA_MNU[probe]
