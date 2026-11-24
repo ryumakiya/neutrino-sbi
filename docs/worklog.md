@@ -187,3 +187,22 @@
   - → **io, statistics の実装が、公式の計算済みデータと数値レベルで一致することを確認した。**
   - ただし、計算済みデータは実空間しかない。Hahn+2019 と同じ赤方偏移空間の解析をするには、fiducial と微分用の P0,P2,B0 も自分たちで測る必要がある。B0 を pySpectrum の1並列で測ると、17000 本 × 約 170 秒 ≈ 800 時間かかる。方針をユーザーと相談する。
   - 照合のために B0 ループの実行中プロセスを1回止めた。ループは 10 分後に自動で再開する(途中だった1本は測り直しになる)。
+- **21:50〜22:30 Globus 上に公開されている赤方偏移空間の P/B を見つけ、検証した**
+  - 場所:Quijote_simulations2 の /Bk/old/Mmin_3.2e13/<set>/Bk_RS{0,1,2}_<i>_z=0.txt。P(k) は /Pk/halos_Mmin_3.2e13/<set>/Pk_RS{0,1,2}_<i>_z=0.txt(中身は k, P0, P2, P4)。RS2 が z 軸。
+  - Bk_RS2_0 と私の pySpectrum(赤方偏移空間、z 軸)は、6350 三角形で相対差 16–84% が ±4e-6 だった。シャイノイズ項も P0 も 1e-6 で一致。割り当て方とシャイノイズ式も Hahn+2019 と同じ(pySpectrum の FFT_periodic は4次の補間+インターレース、B_SN=(P1+P2+P3)/n̄+1/n̄²)。
+  - Pk_RS の設定は、Pylians の MAS='CIC'、grid=1024、シャイノイズは差し引かない、だった。この設定で fiducial/0 を測ると、k≤0.5 で P0 1.4e-8、P2 7.8e-7、P4 2.6e-5 まで一致した(TSC や PCS では 1e-4〜1e-3 ずれる)。手がかりにしたのは /Pk/Pk.py(grid=1024)。
+  - ユーザーの承認を得て、fiducial・fiducial_ZA・Mnu_p/pp/ppp の Bk_RS と Pk_RS(3軸)の転送を投入した。
+    - official_RS_derivs:12000 ファイル
+    - official_RS_fiducial:サーバー上にあるのは 68291 ファイルで、バッチに書いた 90000 本より少なかった。中身は転送が終わってから確認する。
+    - 保存先は /mnt/d_drive/quijote_data/official/{Bk_RS,Pk_RS}/<set>/
+  - → fiducial と微分用の P0,P2,B0 は、公開ファイルを使えば自分で測る必要がない。
+- **22:00 GPU(PolyBin3D)の B0 を検証し、切り替えた**
+  - 構成:producer(neutrino-sbi 環境)が pySpectrum の FFT_periodic で格子を作り、256³ に厳密に切り詰めて queue に置く。consumer(polybin 環境)が PolyBin3D の Bk_ideal を GPU で計算する(scripts/gpu_bk_producer.py, gpu_bk_consumer.py)。
+  - 三角形が 34 個足りなかった問題は、boxsize=2π(k を k_f 単位)にして解決した。ビンの端が 3j−1.5、中心が 3j と浮動小数点で厳密に表せるので、丸めによる取りこぼしがなくなり、1898 三角形がそろった。
+  - 規格化:raw B の比は fiducial 0,1,2 で一定(1.30292507e-35、ばらつき 1e-8)。シャイノイズは、producer が計算するシェル平均 P0(pySpectrum の p0k と 8e-7 で一致)と pySpectrum の式で引く。
+  - 結果:fiducial 0,1,2 の全 1898 三角形で、|ΔB|/(|B|+B_SN) ≤ 4.4e-7 だった。
+  - 時間:JIT のコンパイルは、初回 216 秒、永続キャッシュがあれば 32 秒。その後は1本 3〜7 秒。ピークメモリは consumer 8.7 GB、producer 3.5 GB。
+  - CPU の nwLH ループ(pySpectrum)を止め、残りの nwLH を GPU に切り替えた(22:30 の時点で 574/2000)。
+- **22:35 nwLH の P0,P2 を公開 Pk_RS と同じ設定で測り直し始めた**(scripts/measure_pk_official.py)
+  - z 軸 → x 軸 → y 軸の順に測る。threads=3、1回あたり約 55 秒。
+  - 見込みは、z 軸で約 30 時間、3軸で約 90 時間。GPU の B0 が終わってメモリが空いたら、2並列にすることを検討する。

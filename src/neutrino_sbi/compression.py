@@ -45,3 +45,56 @@ class ScoreCompressor:
 
     def fisher_sigma(self) -> np.ndarray:
         return np.sqrt(np.diag(np.linalg.inv(self.fisher)))
+
+
+# ---------------------------------------------------------------------------
+# Neural compression: regress theta from the summary vector with a small MLP
+# (e.g. Jeffrey, Alsing & Lanusse 2021; Charnock+2018 for the general idea).
+# Plain torch; the compressed t = f(x) is then fed to sbi's NLE.
+# ---------------------------------------------------------------------------
+import torch
+from torch import nn
+
+
+class MLPCompressor(nn.Module):
+    def __init__(self, n_in: int, n_out: int, hidden=(256, 256), dropout: float = 0.1):
+        super().__init__()
+        layers, d = [], n_in
+        for h in hidden:
+            layers += [nn.Linear(d, h), nn.GELU(), nn.Dropout(dropout)]
+            d = h
+        layers.append(nn.Linear(d, n_out))
+        self.net = nn.Sequential(*layers)
+
+    def forward(self, x):
+        return self.net(x)
+
+
+def train_compressor(x_tr, y_tr, x_va, y_va, device="cpu", lr=1e-3, weight_decay=1e-4,
+                     batch=256, max_epochs=2000, patience=50, seed=0, **kw):
+    """MSE regression of standardized theta. Returns the model with the best validation loss."""
+    torch.manual_seed(seed)
+    model = MLPCompressor(x_tr.shape[1], y_tr.shape[1], **kw).to(device)
+    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
+    x_tr, y_tr, x_va, y_va = (torch.as_tensor(a, dtype=torch.float32, device=device) for a in (x_tr, y_tr, x_va, y_va))
+    best, best_state, wait = np.inf, None, 0
+    for ep in range(max_epochs):
+        model.train()
+        perm = torch.randperm(len(x_tr), device=device)
+        for i in range(0, len(x_tr), batch):
+            idx = perm[i:i + batch]
+            loss = ((model(x_tr[idx]) - y_tr[idx]) ** 2).mean()
+            opt.zero_grad(); loss.backward(); opt.step()
+        model.eval()
+        with torch.no_grad():
+            vl = ((model(x_va) - y_va) ** 2).mean().item()
+        if vl < best:
+            best, wait = vl, 0
+            best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
+        else:
+            wait += 1
+            if wait > patience:
+                break
+    model.load_state_dict(best_state)
+    model.eval()
+    return model, best

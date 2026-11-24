@@ -1,0 +1,2 @@
+/Pk/Pk.py /mnt/d_drive/quijote_data/official/code/Pk.py
+/Bk/old/file_reorganization.py /mnt/d_drive/quijote_data/official/code/Bk_file_reorganization.py
