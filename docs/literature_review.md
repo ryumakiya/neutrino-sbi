@@ -290,3 +290,43 @@ Source: arXiv author search "Sugiyama, N S" plus abstract pages. Full texts not 
    kmax=0.5 lies outside the validated PT regime (k≲0.2–0.3).
 3. Window corrections are irrelevant for periodic boxes. Conventions (normalization, binning)
    differ between TripoSH estimators and pySpectrum, so compare carefully if mixing them.
+
+## Bispectrum quadrupole: how much does it add? (full-text read 2026-11-25)
+- **Sugiyama, Saito, Beutler & Seo 2019 (arXiv:1803.02132):**
+  - TripoSH multipoles B_{l1l2L}. B000 is the usual monopole. B110 and B220 are the l=1,2
+    Legendre coefficients of the LOS-averaged B. B202 is the main RSD quadrupole.
+  - Relation to Scoccimarro's B_LM (pySpectrum's convention for the monopole) is an integral
+    (Eq. 25), not an identity.
+  - S/N (amplitude fits, BOSS DR12): B202 is a 14σ detection for kmax>0.15, B112 about 6σ,
+    B404 <3.5σ.
+  - P0+B000 recovers ~95% / 75% of the Gaussian amplitude S/N at kmax = 0.1 / 0.2 (P0 alone ~80% / 60%).
+  - No parameter forecast, and no monopole-vs-quadrupole constraint comparison.
+- **Sugiyama et al. 2020 (arXiv:1908.06234):**
+  - PT covariance of P0, P2, B000, B202, …, accurate to ~10% vs Patchy at kmax=0.2.
+  - Non-Gaussian terms dominate B: at kmax=0.2 the full-covariance S/N of B000 is ~50 vs ~200 Gaussian.
+  - Strong P0–B000 and P2–B202 cross-correlation (~0.7).
+  - Shot noise should be subtracted.
+  - No Fisher forecast ("left for future work").
+- **Gualdi & Verde 2020 (arXiv:2003.12075):** analytic tree-level model + Patchy-calibrated
+  covariance, kmax = 0.09.
+  - Adding B(20) to P(0,2)+B(00) improves b1, σ8 and f by 13 / 12 / 11%.
+  - With B(20)+B(02): 28 / 27 / 26%.
+  - Saturates at about 30% on average after B(04); B(22) adds nothing.
+- **Gagrani & Samushia 2017 (arXiv:1610.03488):** the first three even multipoles carry all but
+  ≲10% of the full-bispectrum information (k<0.2, analytic).
+- **Yankelevich & Porciani 2019 (arXiv:1807.07076):** monopole-only loses ~30% (conclusions say
+  ~50%) compared with full orientation dependence (Euclid, kmax=0.15).
+- **Ivanov et al. 2023 (arXiv:2302.04414), BOSS DR12, EFT tree-level B up to kmax=0.08:**
+  ℓ=2,4 detected at ≈5σ in 3 of 4 chunks. Higher multipoles improve 1D posteriors only by
+  "5%−10%" (σ8 by ~1% on data).
+- **Rizzo et al. 2022 (arXiv:2204.13628), Minerva halos:** B2 "greatly reduces the large
+  degeneracy between b1 and f". B4 adds nothing. Tree level is valid only to kmax ≈ 0.06 for B0+B2.
+- **None** of these uses Quijote or constrains Mν.
+
+**Interpretation for us:**
+- B2 adds roughly 10–30% on (b1, σ8, f) at low kmax, mainly by breaking the b1–f degeneracy;
+  B4 adds little.
+- Mν acts partly through growth/σ8, so B2 might help the Mν–σ8 degeneracy somewhat. But our
+  bottleneck is the number of simulations near the fiducial point, not the statistic.
+- B2 can be measured with PolyBin3D (lmax=2) in the existing GPU pipeline. Quijote does not
+  publish B2, so derivative sets and the covariance would also need measuring.
