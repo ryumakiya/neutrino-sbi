@@ -251,3 +251,42 @@ Findings:
   known (Coulton+2023 App. C, Wilson & Bean 2024). Analytic forecasts and data give a ~20–30% B
   gain. Our contribution should be the calibrated SBI constraint and its comparison with a
   noise-robust Fisher (e.g. Coulton–Wandelt combined estimator), not the critique itself.
+
+## Naonori S. Sugiyama — bispectrum papers (abstract-level survey, 2026-11-25)
+Source: arXiv author search "Sugiyama, N S" plus abstract pages. Full texts not read.
+- **1803.02132** (MNRAS 2019, Sugiyama, Saito, Beutler, Seo): TripoSH decomposition of the
+  redshift-space bispectrum into multipoles B_L (zero total angular momentum).
+  - FFT estimator plus a window-correction expression.
+  - L>0 is induced only by RSD/AP.
+  - **BOSS DR12: 14σ detection of the anisotropic bispectrum (L=2).**
+- **1908.06234** (MNRAS 2020): perturbation-theory covariance of P and B monopole/quadrupole in
+  redshift space, including non-Gaussian 5- and 6-point terms (first time), tested on Patchy.
+  Discrepancies are notable in the P–B cross-covariance.
+- **2010.06179** (MNRAS 2021): joint anisotropic 2PCF+3PCF (monopole+quadrupole) on large scales
+  (>80 Mpc/h), with redshift-space BAO damping in B. Hubble-parameter constraints improve by
+  30% / 20% (pre/post reconstruction).
+- **2302.06808** (MNRAS 2023): BOSS DR12 anisotropic 3PCF constraints on DHOST modified gravity
+  (35× and 20× better than isotropic). Data–Patchy mock discrepancies in the 3PCF.
+  Code: HITOMI (github.com/naonori/hitomi).
+- **2305.01142** (MNRAS 2023): LSS consistency-relation test with the 3PCF quadrupole,
+  E_s = −0.92 (+3.13, −3.26).
+- **2010.04567** (PRD 2021, Shirasaki, Sugiyama et al.): post-reconstruction bispectrum for f_NL.
+  4000 N-body sims for the covariance, which approaches Gaussian for k<0.2.
+- **2403.18262, 2602.20431, 2508.17331:** IR-resummed one-loop bispectrum models (pre/post
+  reconstruction, unified Lagrangian PT), in real space for B.
+- **2304.03643 (Triumvirate, JOSS 2023, Wang, Beutler, Sugiyama):** a public Python/C++ code for
+  TripoSH bispectrum/3PCF multipoles.
+- Statistical-anisotropy and BipoSH works (1704.02868, 1612.02645, 1907.10591); 2108.02382
+  (second-order velocity kernels, DHOST).
+- **No neutrino-mass, Quijote or SBI paper by him found.**
+
+**Implications for us (interpretation):**
+1. We use only the B **monopole**. Sugiyama's work shows the RSD-induced **quadrupole B_2** is
+   measurable (14σ in BOSS) and carries RSD/AP information. This could help separate growth (fσ8)
+   from b1 and σ8, which is relevant to the Mν–σ8 degeneracy. PolyBin3D (lmax=2) or Triumvirate
+   can measure B_2 for nwLH and the near-fiducial sets on our GPU pipeline. The public Quijote
+   Bk_RS files are monopole only.
+2. His PT covariance (1908.06234) is a possible independent check of the B covariance, but our
+   kmax=0.5 lies outside the validated PT regime (k≲0.2–0.3).
+3. Window corrections are irrelevant for periodic boxes. Conventions (normalization, binning)
+   differ between TripoSH estimators and pySpectrum, so compare carefully if mixing them.
