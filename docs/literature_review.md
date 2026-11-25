@@ -211,3 +211,43 @@ Findings:
   marginalized estimator showed no response.
 - **Caveat:** the cross estimate is itself noisy, and inverting it is biased. Repeat with many
   random half-splits or a jackknife before quoting a number.
+
+## Who else noticed derivative noise / disagreement with Hahn's B0 forecast (checked 2026-11-25)
+- **Coulton et al. 2023, "Quijote-PNG: The information content of the halo power spectrum and
+  bispectrum" (arXiv:2206.15450, ApJ).** Read verbatim.
+  - Sec. VI: "our derivatives are not converged, leading to biased forecasts when using the
+    standard way to compute the Fisher matrix".
+  - App. A: Fisher information is biased high, so constraints are biased low, and the bias
+    decreases monotonically with the number of simulations.
+  - Remedies: Gaussian-process smoothing of the derivatives, and a compressed Fisher (conservative)
+    used as a bound.
+  - Sec. VIII: without mitigation, constraints "would be biased too small by a factor of >2".
+  - **Appendix C re-examines Hahn+2020:** "with the number of simulations used in Hahn et al. [90]
+    the bispectrum derivatives are not converged". With GP-smoothed derivatives, and not fitting
+    b1 and Ωb, "the halo-bispectrum constraints are dramatically degraded ... the halo bispectrum
+    has slightly more constraining power than the power spectrum on the sum of the masses of the
+    neutrinos (with constraints 1.3x smaller compared to 5x smaller found in Hahn et al.)".
+    Fig. 12: "the bispectrum measurements alone have minimal constraining power on neutrino mass".
+  - → Our split-half result is consistent with this and is **not new**. Cite Coulton+2023 App. C as
+    the first statement.
+- **Coulton & Wandelt 2023 (arXiv:2305.08994).** Read verbatim.
+  - The bias of the standard Fisher scales as (d/N)ζ (data dimension d, derivative sims N).
+  - Compressed Fisher is biased low by about the same amount.
+  - The geometric-mean combination is approximately unbiased.
+  - Practical recipe: 50/50 split, shuffle and average.
+  - No Mν, no Hahn.
+- **Wilson & Bean 2024 (arXiv:2406.06067):** see above. Suspects that the "degeneracy breaking" in
+  [70] (= Hahn+2020) is noise-dominated.
+- **Analytic or EFT forecasts** do not comment on Hahn's number, but find modest B gains for Mν:
+  - Chudaykin & Ivanov 2019 (arXiv:1907.06666): Euclid, MCMC with redshift-space 1-loop P plus
+    tree-level B and theoretical error. σ(Mν) = 38 meV (P with AP) → 28 meV (+B), about −26%.
+    Fisher calculus is criticized in general.
+  - Kamalinejad & Slepian 2025 (arXiv:2508.06759): real-space 1-loop P plus tree-level B fitted to
+    Quijote; B reduces σ(Mν) by ~20% (B kmax 0.08 baseline). Hahn is cited only in a list.
+  - Kamalinejad & Slepian 2020/2025 (arXiv:2011.00899): neutrino kernels in B shift the biases by
+    about 1σ for DESI Y5; σ8 is fixed because b1 and σ8 are degenerate in B.
+  - Real data (DESI DR1 P+B): ~20–30% improvement (see above).
+- **Takeaway for positioning:** the derivative-noise problem of Hahn's B0 Mν forecast is already
+  known (Coulton+2023 App. C, Wilson & Bean 2024). Analytic forecasts and data give a ~20–30% B
+  gain. Our contribution should be the calibrated SBI constraint and its comparison with a
+  noise-robust Fisher (e.g. Coulton–Wandelt combined estimator), not the critique itself.
