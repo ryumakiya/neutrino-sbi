@@ -26,3 +26,4 @@ dist/
 *.log
 logs/
 runs/
+sbi-logs/
