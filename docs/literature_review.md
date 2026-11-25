@@ -187,3 +187,27 @@ Points raised with ryu to revisit when writing. Numbers are from abstracts unles
 - **HADES:** ~1000 older sims with varied Mν, on tape, available on request.
 - Not found: any Mν latin hypercube beyond 2000 sims (nwLH), a high-resolution nwLH, or a post-2024
   neutrino release.
+
+### Split-half derivative-noise check of the Hahn Fisher (runs/fisher_split_noise.json, 2026-11-25)
+Setup: public Quijote files; 8 parameters (Om, Ob2, h, ns, s8, Mnu, Mmin, b1); covariance from 15000
+fiducial (z axis, Hartlap); derivatives from 500 sims × 3 RSD axes, or from the halves 0–249 / 250–499.
+
+| σ(Mν) marginalized [eV] | std (500) | half a (250) | half b (250) | cross a×b (noise-debiased) | Hahn Table 2 |
+|---|---|---|---|---|---|
+| P0+P2     | 0.299  | 0.210 | 0.216 | not positive definite | 0.294 |
+| B0        | 0.0567 | 0.041 | 0.040 | **0.62**              | 0.054 (abstract 0.0572) |
+| P0+P2+B0  | 0.0557 | 0.040 | 0.039 | **0.89**              | 0.035 |
+
+Findings:
+- **Reproduction:** our standard Fisher reproduces Hahn for P0+P2 (0.299 vs 0.294) and B0
+  (0.0567 vs 0.0572 in the abstract).
+- **Joint P0+P2+B0 does not reproduce:** 0.056 vs 0.035. Possible causes: Hahn's P binning or
+  cross-covariance. Not resolved.
+- **Classic noise-tightening:** halving the derivative sims *tightens* σ (0.057 → 0.041).
+- **Cross Fisher:** noise in the two derivative estimates is independent, so the noise term
+  averages out. Marginalized σ(Mν) from B0 is then ~0.6 eV, about 11× the standard value; the
+  unmarginalized value barely changes (0.033 → 0.040). So the *marginalized* B0 constraint
+  (degeneracy breaking) is what is noise-built. This matches our score-estimator test, where the
+  marginalized estimator showed no response.
+- **Caveat:** the cross estimate is itself noisy, and inverting it is biased. Repeat with many
+  random half-splits or a jackknife before quoting a number.
