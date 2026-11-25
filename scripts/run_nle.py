@@ -36,18 +36,43 @@ ap.add_argument("--nwalk", type=int, default=32)
 ap.add_argument("--nstep", type=int, default=1500)
 ap.add_argument("--seed", type=int, default=0)
 ap.add_argument("--tag", default=None)
+ap.add_argument("--add-local", type=int, default=0,
+                help="add the near-fiducial ZA sets (fiducial_ZA, Mnu_p/pp/ppp), realizations 0..N-1 x 3 axes, to "
+                     "training (first half -> compressor, second half -> NLE); tests then use realizations N..499")
+ap.add_argument("--mnu-min", type=float, default=None, help="lower Mnu prior edge (use 0 with --add-local)")
+ap.add_argument("--transform", default="none", choices=["none", "asinh"])
 args = ap.parse_args()
 torch.set_num_threads(2)
 stats = {"pk": ("pk",), "bk": ("bk",), "pkbk": ("pk", "bk")}[args.stats]
-tag = args.tag or f"{args.stats}_{args.compressor}" + ("_wfixed" if args.fix_w else "")
+tag = args.tag or (f"{args.stats}_{args.compressor}" + ("_wfixed" if args.fix_w else "")
+                   + (f"_local{args.add_local}" if args.add_local else "") + ("_asinh" if args.transform == "asinh" else ""))
 out = os.path.join(os.path.dirname(__file__), "..", "runs", "nle", tag); os.makedirs(out, exist_ok=True)
 lo, hi = np.array(NWLH_LOW), np.array(NWLH_HIGH)
+if args.mnu_min is not None:
+    lo[5] = args.mnu_min
 THETA0 = np.array([0.3175, 0.049, 0.6711, 0.9624, 0.834, 0.1, -1.0])   # Mnu_p cosmology, inside prior
 TRUE_ZA = {"fiducial_ZA": 0.0, "Mnu_p": 0.1, "Mnu_pp": 0.2, "Mnu_ppp": 0.4}
+FID = np.array([0.3175, 0.049, 0.6711, 0.9624, 0.834, 0.0, -1.0])
 
 # ---------------- data and splits ----------------
 theta, X, sims = load_nwlh(stats)
 print(f"nwLH sims available: {len(sims)}  data dim {X.shape[1]}", flush=True)
+_scale = None
+def tf(x):
+    global _scale
+    if args.transform == "none":
+        return x
+    if _scale is None:
+        _scale = np.median(np.abs(load_official("fiducial", range(1000), (2,), stats)), 0)
+    return np.arcsinh(x / _scale)
+X = tf(X)
+local = {}
+if args.add_local:
+    for c, m in TRUE_ZA.items():
+        th = FID.copy(); th[5] = m
+        Xa = tf(load_official(c, range(args.add_local), (0, 1, 2), stats))   # (N*3, d), realization-major
+        local[c] = (np.tile(th, (len(Xa), 1)), Xa)
+    print("local sets added:", {c: len(v[1]) for c, v in local.items()}, flush=True)
 rng = np.random.default_rng(args.seed)
 perm = rng.permutation(len(sims))
 n_te = min(args.ntest, len(sims) // 10)
@@ -58,17 +83,22 @@ print(f"split: compressor {len(ctr)}, NLE {len(ntr)}, test {len(te)}", flush=Tru
 
 # ---------------- compressor ----------------
 t0 = time.time()
+half = (args.add_local // 2) * 3
+th_c = np.concatenate([theta[ctr]] + [v[0][:half] for v in local.values()]) if local else theta[ctr]
+X_c = np.concatenate([X[ctr]] + [v[1][:half] for v in local.values()]) if local else X[ctr]
+th_n = np.concatenate([theta[ntr]] + [v[0][half:] for v in local.values()]) if local else theta[ntr]
+X_n = np.concatenate([X[ntr]] + [v[1][half:] for v in local.values()]) if local else X[ntr]
 if args.compressor == "moped":
-    cov_sims = load_official("fiducial", range(args.ncov), (2,), stats)
-    comp, emu = moped_from_emulator(theta[ctr], X[ctr], lo, hi, THETA0, cov_sims)
+    cov_sims = tf(load_official("fiducial", range(args.ncov), (2,), stats))
+    comp, emu = moped_from_emulator(th_c, X_c, lo, hi, THETA0, cov_sims)
     compress = lambda x: comp(np.atleast_2d(x))
     print(f"MOPED: Ncov={len(cov_sims)} ({time.time()-t0:.0f} s)", flush=True)
 else:
-    feat_mu, feat_sd = X[ctr].mean(0), X[ctr].std(0)
+    feat_mu, feat_sd = X_c.mean(0), X_c.std(0)
     z = lambda x: (np.atleast_2d(x) - feat_mu) / feat_sd
     y = lambda t: (t - lo) / (hi - lo) * 2 - 1
-    nv = max(len(ctr) // 8, 20)
-    net, _ = train_compressor(z(X[ctr[nv:]]), y(theta[ctr[nv:]]), z(X[ctr[:nv]]), y(theta[ctr[:nv]]),
+    pv = np.random.default_rng(1).permutation(len(X_c)); nv = max(len(X_c) // 8, 20)
+    net, _ = train_compressor(z(X_c[pv[nv:]]), y(th_c[pv[nv:]]), z(X_c[pv[:nv]]), y(th_c[pv[:nv]]),
                               device="cuda" if torch.cuda.is_available() else "cpu")
     dev = next(net.parameters()).device
     def compress(x):
@@ -85,9 +115,10 @@ for k, n in enumerate(PARAM_NAMES):
 print("linear R^2 of summaries (test):", {k: round(v, 3) for k, v in r2.items()}, flush=True)
 
 # ---------------- NLE ensemble ----------------
-prior = nwlh_prior()
-T = torch.as_tensor(t_c[ntr], dtype=torch.float32)
-TH = torch.as_tensor(theta[ntr], dtype=torch.float32)
+prior = nwlh_prior(mnu_min=args.mnu_min)
+T = torch.as_tensor(compress(X_n), dtype=torch.float32)
+TH = torch.as_tensor(th_n, dtype=torch.float32)
+print(f"NLE training set: {len(TH)} (nwLH {len(ntr)} + local {len(TH)-len(ntr)})", flush=True)
 ests = []
 for s in range(args.n_ens):
     torch.manual_seed(100 + s)
@@ -133,7 +164,8 @@ def summarize(samples, truth=None):
     return d
 
 
-res = {"tag": tag, "split": [len(ctr), len(ntr), len(te)], "summary_R2": r2, "fix_w": args.fix_w}
+res = {"tag": tag, "split": [len(ctr), len(ntr), len(te)], "summary_R2": r2, "fix_w": args.fix_w,
+       "add_local": args.add_local, "mnu_min": args.mnu_min, "transform": args.transform}
 # ---------------- held-out nwLH ----------------
 t0 = time.time()
 rows = []
@@ -160,7 +192,7 @@ print(json.dumps(cov, indent=1), flush=True)
 # ---------------- Zel'dovich-IC Quijote sets ----------------
 res["ZA_sets"] = {}
 for cosmo, mtrue in TRUE_ZA.items():
-    Xs = load_official(cosmo, range(args.ntest_za), (2,), stats)
+    Xs = tf(load_official(cosmo, range(args.add_local, args.add_local + args.ntest_za), (2,), stats))
     if len(Xs) == 0:
         print(cosmo, "not available yet", flush=True); continue
     tc = compress(Xs)

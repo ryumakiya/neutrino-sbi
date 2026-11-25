@@ -166,3 +166,24 @@ Points raised with ryu to revisit when writing. Numbers are from abstracts unles
 - **Positioning for our paper:** a correctly calibrated SBI constraint looser than Hahn's Fisher
   is not a failure. Compare against a noise-debiased Fisher baseline with the same parameter set.
   Do not frame the paper as a critique of a 2020 forecast paper; ryu prefers not to emphasize that.
+
+## Newer Quijote suites relevant to Mν (checked 2026-11-25; docs news page, latest entry July 2024)
+- **Quijote-MG (released Jan 2024, mg.html):** 4048 sims, MG-Gadget Hu–Sawicki f(R), 512³ CDM + 512³ ν,
+  ZA ICs at z=127.
+  - ML set: 2048 Sobol-sequence sims varying Ωm, Ωb, h, ns, σ8, **Mν ∈ [0.01, 1] eV** and
+    f_R0 ∈ [−3e-4, 0]. w is fixed at −1.
+  - Fisher set: 4 × 500 sims in f_R0.
+  - Products: FoF and Rockstar halos, P(k), bispectrum.
+  - Access "contact the authors". The Globus collection "Quijote-MG" (61b9e483-…) returns
+    PermissionDenied for us.
+  - The types table lists a probably identical "SB7" (2048 sims, Mν [0.01, 1], f_R0, ZA).
+  - Potentially doubles the number of Mν-varying sims if combined with nwLH. NLE does not
+    require prior-distributed θ: nwLH has f_R0 = 0, and MG has w = −1.
+- **Sancho (Nov 2023):** 240k redshift-space HOD galaxy mocks, including the Mnu_p/pp/ppp
+  cosmologies, with P_ℓ and B0. These are galaxies, not halos.
+- **BSQ (Jan 2024):** 32768 sims (2LPT), varying Ωm, Ωb, h, ns, σ8 only, with **Mν = 0**.
+  Halos plus real- and redshift-space P(k)/B(k). Could teach the ΛCDM dependence densely, but it
+  has no Mν and uses different ICs.
+- **HADES:** ~1000 older sims with varied Mν, on tape, available on request.
+- Not found: any Mν latin hypercube beyond 2000 sims (nwLH), a high-resolution nwLH, or a post-2024
+  neutrino release.

@@ -15,8 +15,12 @@ NWLH_HIGH = [0.5, 0.07, 0.9, 1.2, 1.0, 1.0, -0.7]
 PARAM_NAMES = ["Om", "Ob", "h", "ns", "s8", "Mnu", "w"]
 
 
-def nwlh_prior(device: str = "cpu") -> BoxUniform:
-    return BoxUniform(torch.tensor(NWLH_LOW, device=device), torch.tensor(NWLH_HIGH, device=device))
+def nwlh_prior(device: str = "cpu", mnu_min: float | None = None) -> BoxUniform:
+    """Uniform prior on the nwLH box; mnu_min lowers the Mnu edge (e.g. 0 to include fiducial_ZA)."""
+    low = list(NWLH_LOW)
+    if mnu_min is not None:
+        low[5] = mnu_min
+    return BoxUniform(torch.tensor(low, device=device), torch.tensor(NWLH_HIGH, device=device))
 
 
 def train_nle(theta: torch.Tensor, x: torch.Tensor, prior=None, model: str = "maf",
