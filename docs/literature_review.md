@@ -105,3 +105,64 @@ paper or docs. "Interpretation" is our own reasoning.
    - Check SBC/TARP and expected coverage with HPD regions.
    - Check coverage in Mν bins.
    - Evaluate many test simulations.
+
+## Discussion notes for the paper (2026-11-25)
+Points raised with ryu to revisit when writing. Numbers are from abstracts unless noted.
+
+### Hahn+2020 Planck prior (verified, Sec. 4.2 caveats paragraph)
+- The prior is on {Ωm, Ωb, h, ns, σ8}, "adding the prior matrix to the Fisher matrix".
+- The paper does not state which Planck release or chains were used, how the prior matrix was
+  built, or whether Planck's Mν information enters.
+- B0 alone is said to break the Mν–σ8 degeneracy because "the triangle shape dependent imprint of
+  Mν on the bispectrum cannot be replicated by varying σ8" (Sec. 4.1, Figs. 4–5).
+
+### Wilson & Bean 2024 on Hahn (verified, arXiv:2406.06067)
+- Hahn is not named; cited by number only. The bibliography is truncated in the HTML, so the
+  identification is by content.
+- Sec. IV.6.1: "the 'degeneracy breaking' discussed in [70], where the D3 differentiation scheme
+  is used for Mν in a Fisher forecast of the halo bispectrum monopole from the Quijote
+  simulations". They "suspect" it is noise-dominated. [70] is almost certainly Hahn+2020.
+- Sec. IV.5.2 rebuts [66]'s (Molino, i.e. Hahn & Villaescusa-Navarro 2021) convergence argument:
+  <10% variation in σθ is what noise alone gives (~10.6%).
+- D3 (Eq. 31) = [O(4Δ) − 12 O(2Δ) + 32 O(Δ) − 21 O0]/(12Δ). This is identical to Hahn's stencil
+  for Δ = 0.1 eV.
+- They did not compute the halo bispectrum. Their halo result is the real-space halo P:
+  σ(Mν) = 0.25–0.95 eV depending on the derivative scheme. The galaxy B0 constraints are
+  indistinguishable from pure noise. Their remedy is more simulations (~7×10⁴ for 10% noise with D3).
+
+### Our local tests (runs/local_mnu_signal.json, runs/local_mnu_snr.json)
+- **Linear score estimator at the fiducial point** (public sets; derivatives from sims 0–249,
+  evaluated on 250–499). With Mν alone it responds weakly and non-linearly. With the LCDM
+  parameters marginalized the response vanishes, while the scatter still matches the Fisher σ
+  (≈0.04 eV). This is the symptom of a noise-built Fisher direction.
+- **Noise-debiased paired S/N per (1 Gpc/h)³ box for B0, Mν = 0.1 vs 0 eV:** 1.45, against
+  3.06 from the D3 Fisher. Values are 2.06 at 0.2 eV and 5.05 at 0.4 eV, so the response is weak
+  near 0.
+- **P has a non-monotonic S/N** (6.2 at 0.1 eV > 5.4 at 0.2 eV). Not yet understood: possibly
+  shot noise in the public P (not subtracted) or the Mnu_p set.
+- **Pending:** split-half cross Fisher (scripts/fisher_split_noise.py) for a noise-debiased
+  baseline.
+
+### Real-data context (abstracts only)
+- DESI Collaboration (Forero-Sánchez, Novell-Masot, Gil-Marín, Verde et al., arXiv:2606.23936):
+  DR1 LRG bispectrum full-shape + DR2 BAO.
+  - DESI-only P gives Σmν consistent with 0; adding B gives 0.26 ± 0.18 eV (95% < 0.59 eV).
+  - σ8 error reduced by 24% with B.
+- Chudaykin, Ivanov & Philcox (arXiv:2511.20757), EFT reanalysis of DESI DR1 P+B:
+  - CMB-independent Mν < 0.32 eV, "with the 30% improvement due to the bispectrum".
+  - With the CMB in ΛCDM+Mν: < 0.059 eV, a 14% improvement from B.
+- Novell-Masot et al. (arXiv:2503.09714): DESI DR1 P+B full shape, about 9–11% improvements on
+  ShapeFit parameters; no Mν.
+- **Takeaway (interpretation):** in real analyses B improves Σmν by ~20–30%, not the >5× implied
+  by Hahn's Fisher. Higher-order bias, EFT nuisances and kmax cuts remove much of the information,
+  and the forecast itself may be noise-tightened.
+
+### Degeneracy breaking: qualitative view (interpretation)
+- **b1–σ8:** well established. At tree level P ∝ b1²σ8², while B ∝ b1³σ8⁴ plus b2 terms with
+  shape-dependent weights. The DESI σ8 gain confirms this in data.
+- **Mν–σ8:** plausible in principle (scale-dependent suppression changes the shape dependence),
+  but the effect is small. Our marginalized local test shows little usable response.
+  "B helps" is likely correct; "B alone gives σ(Mν) ≈ 0.05 eV" likely overstated.
+- **Positioning for our paper:** a correctly calibrated SBI constraint looser than Hahn's Fisher
+  is not a failure. Compare against a noise-debiased Fisher baseline with the same parameter set.
+  Do not frame the paper as a critique of a 2020 forecast paper; ryu prefers not to emphasize that.
