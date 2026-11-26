@@ -360,3 +360,7 @@
     - P0+P2+B0:0.055 / 0.190
   - Hahn の Table 2(Planck prior あり)は P 0.077 / B 0.043 / P+B 0.024。私たちの標準の推定量で同じ設定にすると P 0.219 で、Hahn よりかなり緩い。Hahn の Planck prior は私たちのものより強い可能性が高い。たとえば Mν を固定した ΛCDM のチェーンを使った、あるいは Planck の Mν の情報を含めた、など。Hahn は作り方を書いていないので、確認できない。
   - Planck prior ありの推論(P+B、B、P、w 固定、近くのセットあり)を、いまの P+B(prior なし)の試験が終わったあとに自動で実行するようにした(scripts/run_planck_suite.sh)。
+- **13:45 Hahn の「Planck prior あり」が何を含むかを調べた**(表は literature_review.md)
+  - Planck の σ8 の prior だけで、P の b1 と σ8 の縮退は解ける。σ(b1) は 0.045 → 0.010。
+  - Hahn の値(P 0.077 / B 0.043)は、Planck 自身の Mν の情報を含めた 6×6 の prior にすると、ほぼ再現できた(0.062 / 0.038)。しかも Planck 単独で σ(Mν)=0.077 なので、Hahn の P+Planck は実質的に Planck 単独の値になっている。
+  - 私たちは、Mν の情報をハローの統計量に担わせるため、Planck の Mν の情報を除いた 5×5 の prior を使い続ける。

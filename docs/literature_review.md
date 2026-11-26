@@ -330,3 +330,24 @@ Source: arXiv author search "Sugiyama, N S" plus abstract pages. Full texts not 
   bottleneck is the number of simulations near the fiducial point, not the statistic.
 - B2 can be measured with PolyBin3D (lmax=2) in the existing GPU pipeline. Quijote does not
   publish B2, so derivative sets and the covariance would also need measuring.
+
+### What is in Hahn's "Planck prior"? (our test, 2026-11-26)
+- Hahn's text gives no b1 prior and no external data other than Planck (no cosmic shear, no BAO);
+  the construction of the prior is not described.
+- With our standard 8-parameter Fisher (which reproduces Hahn without a prior), we tried three priors:
+
+| Prior | σ(Mν) P0+P2 | σ(Mν) B0 | σ(b1) P0+P2 |
+|---|---|---|---|
+| none | 0.299 | 0.057 | 0.045 |
+| Planck 5×5, Mν marginalized (ours) | 0.219 | 0.056 | 0.010 |
+| Planck 5×5 conditional on Mν | 0.196 | 0.055 | 0.010 |
+| **Planck 6×6 incl. Planck's own Mν information** | **0.062** | **0.038** | 0.008 |
+| Hahn Table 2 "+Planck" | 0.077 | 0.043 | 0.016 |
+
+- **The Planck σ8 prior already breaks the b1–σ8 degeneracy of P:** σ(b1) goes 0.045 → 0.010, and
+  Hahn's goes 0.048 → 0.016.
+- **Hahn's numbers are reproduced only if the prior includes Planck's own Mν constraint.**
+  Planck alone gives σ(Mν) = 0.077 eV in this chain, identical to Hahn's "P+Planck" 0.077. So
+  Hahn's P+Planck is essentially Planck alone.
+- **We exclude Planck's Mν information on purpose (5×5, Mν marginalized),** so that the halo
+  statistics carry the Mν information, as needed for method comparisons.
