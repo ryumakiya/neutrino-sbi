@@ -24,7 +24,9 @@ ap = argparse.ArgumentParser()
 ap.add_argument("tag"); ap.add_argument("--prior", default="A", choices=["A", "B"])
 ap.add_argument("--nwalk", type=int, default=32); ap.add_argument("--nstep", type=int, default=3000)
 ap.add_argument("--ntest", type=int, default=100)
-ap.add_argument("--moves", default="stretch", choices=["stretch", "de"], help="emcee moves; 'de' = DEMove 0.8 + DESnookerMove 0.2")
+ap.add_argument("--moves", default="stretch", choices=["stretch", "de", "gauss"],
+                help="emcee moves; 'de' = DEMove 0.8 + DESnookerMove 0.2; 'gauss' = GaussianMove (plain Metropolis) with "
+                     "covariance from a DE pilot run x scale (tuned to 20-30%% acceptance)")
 ap.add_argument("--device", default=None)
 ap.add_argument("--sets", nargs="+", default=None)
 ap.add_argument("--suffix", default="")
@@ -94,9 +96,27 @@ for cosmo, mtrue in TRUE.items():
         r = np.random.default_rng(5000 + j)
         p0 = np.array([FID[free]]) + 1e-3 * (hi[free] - lo[free]) * r.standard_normal((args.nwalk, len(free)))
         p0[:, free.index(5)] = np.abs(p0[:, free.index(5)]) + 0.05
-        mv = [(emcee.moves.DEMove(), 0.8), (emcee.moves.DESnookerMove(), 0.2)] if args.moves == "de" else None
-        s = emcee.EnsembleSampler(args.nwalk, len(free), make_logpost(x, mtrue), vectorize=True, moves=mv)
-        s.run_mcmc(p0, args.nstep, progress=False)
+        lpf = make_logpost(x, mtrue)
+        if args.moves == "gauss":
+            pil = emcee.EnsembleSampler(64, len(free), lpf, vectorize=True,
+                                        moves=[(emcee.moves.DEMove(), 0.8), (emcee.moves.DESnookerMove(), 0.2)])
+            pil.run_mcmc(np.vstack([p0, p0 + 1e-6 * r.standard_normal(p0.shape)])[:64], 2000, progress=False)
+            pc = pil.get_chain(discard=700, flat=True); C0 = np.cov(pc, rowvar=False)
+            start = pc[r.choice(len(pc), args.nwalk, replace=False)]
+            scale = 2.38 ** 2 / len(free)
+            for _ in range(6):                                   # tune to 20-30% acceptance on short trials
+                tr = emcee.EnsembleSampler(args.nwalk, len(free), lpf, vectorize=True, moves=emcee.moves.GaussianMove(C0 * scale))
+                tr.run_mcmc(start, 500, progress=False); acc = np.mean(tr.acceptance_fraction)
+                if 0.2 <= acc <= 0.3:
+                    break
+                scale *= np.exp(2.0 * (acc - 0.25))
+            print(f"  gauss: scale={scale:.3f} (x C_post), trial acceptance {acc:.3f}", flush=True)
+            s = emcee.EnsembleSampler(args.nwalk, len(free), lpf, vectorize=True, moves=emcee.moves.GaussianMove(C0 * scale))
+            s.run_mcmc(start, args.nstep, progress=False)
+        else:
+            mv = [(emcee.moves.DEMove(), 0.8), (emcee.moves.DESnookerMove(), 0.2)] if args.moves == "de" else None
+            s = emcee.EnsembleSampler(args.nwalk, len(free), lpf, vectorize=True, moves=mv)
+            s.run_mcmc(p0, args.nstep, progress=False)
         tau = s.get_autocorr_time(tol=0, discard=args.nstep // 3)
         ch = s.get_chain(discard=args.nstep // 3, flat=True, thin=max(1, int(np.max(tau) // 2)))
         m = ch[:, free.index(5)]
