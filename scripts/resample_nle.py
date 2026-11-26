@@ -102,6 +102,7 @@ for cosmo, mtrue in TRUE.items():
         m = ch[:, free.index(5)]
         q = float((m < mtrue).mean())
         rows.append({"mean": float(m.mean()), "std": float(m.std()), "ul95": float(np.quantile(m, 0.95)), "rank": q,
+                     "q": np.quantile(m, [0.025, 0.16, 0.5, 0.84, 0.975]).tolist(),
                      "tau_max": float(np.max(tau)), "n_over_tau": float((args.nstep - args.nstep // 3) / np.max(tau)),
                      "acc": float(np.mean(s.acceptance_fraction))})
         all_s.append(ch)
