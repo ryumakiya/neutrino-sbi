@@ -348,3 +348,15 @@
   - 比較のため、lensing なし(plikHM_TTTEEE_lowl_lowE)も作った。σ8 の σ が 0.019 と少し広がるが、ほかはほぼ同じ。
   - Fisher に足すための prior の精度行列(5×5):data/planck2018_lensing_prec5.npy。prior の中心は Quijote の基準値(推論側)。
   - Planck prior ありの Coulton–Wandelt Fisher を実行中(runs/fisher_cw_planck.json)。
+- **13:50 Planck prior ありの Fisher**(runs/fisher_cw_planck.json)
+  - 値は周辺化した σ(Mν)(eV)で、標準の推定量(500 本)/ 組み合わせ推定量(中央値 [16%, 84%])の順に書く。
+  - 6 パラメータ(ニューサンス固定、推論との比較の基準):
+    - P0+P2:0.085 / 0.088 [0.087, 0.089]
+    - B0:0.051 / 0.106 [0.103, 0.115]
+    - P0+P2+B0:0.044 / **0.070 [0.069, 0.074]**
+  - 8 パラメータ(Hahn の設定):
+    - P0+P2:0.219 / 0.289
+    - B0:0.056 / 0.195
+    - P0+P2+B0:0.055 / 0.190
+  - Hahn の Table 2(Planck prior あり)は P 0.077 / B 0.043 / P+B 0.024。私たちの標準の推定量で同じ設定にすると P 0.219 で、Hahn よりかなり緩い。Hahn の Planck prior は私たちのものより強い可能性が高い。たとえば Mν を固定した ΛCDM のチェーンを使った、あるいは Planck の Mν の情報を含めた、など。Hahn は作り方を書いていないので、確認できない。
+  - Planck prior ありの推論(P+B、B、P、w 固定、近くのセットあり)を、いまの P+B(prior なし)の試験が終わったあとに自動で実行するようにした(scripts/run_planck_suite.sh)。
