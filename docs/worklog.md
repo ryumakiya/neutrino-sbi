@@ -338,3 +338,13 @@
   - 圧縮版の推定量(偏りは低い側、つまり制限が緩く出る側)は、どれもさらに緩い。
   - 8 パラメータの場合、組み合わせ推定量では P+B(0.39)が B だけ(0.32)より緩くなっている。データを足して情報が減ることはないので、これは推定量自体のノイズによるもの。ニューサンスを固定した場合は、P+B が最もきつく、筋が通っている。
   - → 推論と比べる基準としては、「6 パラメータ、ニューサンス固定、組み合わせ推定量」の値(P+B で約 0.11 eV、w は固定)を使う。
+- **13:30 Planck 2018 の prior を作った**(scripts/build_planck_prior.py → data/planck2018_base_mnu_*.npz/.json)
+  - ダウンロードした fullGrid(11.8 GB)は残してある:/mnt/d_drive/planck2018/。中身の一覧は listing.txt。
+  - 使ったチェーン:**base_mnu/plikHM_TTTEEE_lowl_lowE_lensing**(CMB のみ、lensing あり。ユーザーの承認済み)。
+    - _1〜_4.txt の 39177 サンプル。`_post_*`(Riess18 などで重要度サンプリングし直したもの)は使っていない。BAO・SNe を含む組み合わせも使っていない。
+  - 作り方:Ωb = ωb/h²、h = H0/100。σ8 は Planck の定義(全物質、線形、z=0)。Mν は、共分散から行と列を落とすことで周辺化した。
+  - σ:Ωm 0.0140、Ωb 0.00142、h 0.0106、ns 0.0043、σ8 0.0160(Mν の 95% 上限 0.25 eV で、論文の 0.24 とほぼ一致)。
+  - 相関:Ωm と h は −0.997、Ωm と σ8 は −0.74。
+  - 比較のため、lensing なし(plikHM_TTTEEE_lowl_lowE)も作った。σ8 の σ が 0.019 と少し広がるが、ほかはほぼ同じ。
+  - Fisher に足すための prior の精度行列(5×5):data/planck2018_lensing_prec5.npy。prior の中心は Quijote の基準値(推論側)。
+  - Planck prior ありの Coulton–Wandelt Fisher を実行中(runs/fisher_cw_planck.json)。
