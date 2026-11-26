@@ -32,3 +32,26 @@ def fixed_params_sigmas(F: np.ndarray, keep: list[int]) -> np.ndarray:
     """Marginal sigmas when all parameters not in `keep` are held fixed."""
     Fk = F[np.ix_(keep, keep)]
     return np.sqrt(np.diag(np.linalg.inv(Fk)))
+
+
+# ---------------------------------------------------------------------------
+# Coulton & Wandelt 2023 (arXiv:2305.08994): standard, compressed and combined Fisher estimators.
+# ---------------------------------------------------------------------------
+from scipy.linalg import sqrtm
+
+
+def geometric_mean(A: np.ndarray, B: np.ndarray) -> np.ndarray:
+    """G(A,B) = A^1/2 (A^-1/2 B A^-1/2)^1/2 A^1/2 (CW23 Eq. 16-19)."""
+    Ah = np.real(sqrtm(A)); Aih = np.linalg.inv(Ah)
+    M = np.real(sqrtm(Aih @ B @ Aih))
+    G = Ah @ M @ Ah
+    return 0.5 * (G + G.T)
+
+
+def compressed_fisher(D_alpha: np.ndarray, D_beta: np.ndarray, Cinv: np.ndarray, cov_sims: np.ndarray) -> np.ndarray:
+    """Compress with derivatives from split alpha (t = D_a C^-1 x); Fisher of t with derivatives from
+    split beta and the covariance of t estimated from cov_sims (biased low, CW23 Sec. 2.2)."""
+    W = D_alpha @ Cinv                      # (p, d)
+    Dt = D_beta @ W.T                       # (p, p): derivative of t w.r.t. theta from split beta
+    St = np.cov(cov_sims @ W.T, rowvar=False)
+    return Dt.T @ np.linalg.inv(St) @ Dt

@@ -41,11 +41,15 @@ ap.add_argument("--add-local", type=int, default=0,
                      "training (first half -> compressor, second half -> NLE); tests then use realizations N..499")
 ap.add_argument("--mnu-min", type=float, default=None, help="lower Mnu prior edge (use 0 with --add-local)")
 ap.add_argument("--transform", default="none", choices=["none", "asinh"])
+ap.add_argument("--planck-prior", default=None,
+                help=".npz with 'cov' (5x5 on Om,Ob,h,ns,s8 [or 6x6 incl. Mnu]); Gaussian prior centred on the "
+                     "Quijote fiducial values, multiplied into the box prior during sampling (use with --fix-w)")
 args = ap.parse_args()
 torch.set_num_threads(2)
 stats = {"pk": ("pk",), "bk": ("bk",), "pkbk": ("pk", "bk")}[args.stats]
 tag = args.tag or (f"{args.stats}_{args.compressor}" + ("_wfixed" if args.fix_w else "")
-                   + (f"_local{args.add_local}" if args.add_local else "") + ("_asinh" if args.transform == "asinh" else ""))
+                   + (f"_local{args.add_local}" if args.add_local else "") + ("_asinh" if args.transform == "asinh" else "")
+                   + ("_planck" if args.planck_prior else ""))
 out = os.path.join(os.path.dirname(__file__), "..", "runs", "nle", tag); os.makedirs(out, exist_ok=True)
 lo, hi = np.array(NWLH_LOW), np.array(NWLH_HIGH)
 if args.mnu_min is not None:
@@ -128,6 +132,12 @@ for s in range(args.n_ens):
     print(f"flow {s} trained, epochs {len(inf.summary['epochs_trained']) and inf.summary['epochs_trained'][-1]}", flush=True)
 
 free = [k for k in range(7) if not (args.fix_w and PARAM_NAMES[k] == "w")]
+if args.planck_prior:
+    _pp = np.load(args.planck_prior); _pidx = list(range(_pp["cov"].shape[0]))       # 0..4 (or 0..5)
+    _pprec = np.linalg.inv(_pp["cov"]); _pmu = FID[_pidx].copy()
+    if len(_pidx) == 6:
+        _pmu[5] = 0.0
+    print("Planck prior on", [PARAM_NAMES[i] for i in _pidx], "sigma:", np.sqrt(np.diag(_pp["cov"])).round(4), flush=True)
 
 
 def make_logpost(x_obs):
@@ -142,6 +152,9 @@ def make_logpost(x_obs):
             with torch.no_grad():
                 ll = torch.stack([pot(th) for pot in pots])         # (n_ens, n) log-lik + log-prior
             lp[inside] = (torch.logsumexp(ll, 0) - np.log(len(pots))).numpy()
+            if args.planck_prior:
+                dlt = full[inside][:, _pidx] - _pmu
+                lp[inside] += -0.5 * np.einsum("ni,ij,nj->n", dlt, _pprec, dlt)
         return lp
     return logpost
 
@@ -165,11 +178,13 @@ def summarize(samples, truth=None):
 
 
 res = {"tag": tag, "split": [len(ctr), len(ntr), len(te)], "summary_R2": r2, "fix_w": args.fix_w,
-       "add_local": args.add_local, "mnu_min": args.mnu_min, "transform": args.transform}
+       "add_local": args.add_local, "mnu_min": args.mnu_min, "transform": args.transform,
+       "planck_prior": args.planck_prior}
 # ---------------- held-out nwLH ----------------
 t0 = time.time()
 rows = []
-for j, i in enumerate(te):
+# with a Planck prior centred on the fiducial cosmology, nwLH test sims (random theta) are not valid tests
+for j, i in enumerate([] if args.planck_prior else te):
     smp = sample(t_c[i], j)
     d = summarize(smp, theta[i, 5])
     d["ranks_all"] = [float((smp[:, free.index(k)] < theta[i, k]).mean()) for k in free]
@@ -177,15 +192,18 @@ for j, i in enumerate(te):
 print(f"held-out nwLH: {len(te)} sims in {time.time()-t0:.0f} s", flush=True)
 mt = np.array([r["theta"][5] for r in rows])
 cov = {}
+if not rows:
+    mt = np.zeros(0)
 for b0, b1 in [(0.0, 0.2), (0.2, 0.5), (0.5, 1.01), (0.0, 1.01)]:
     sel = (mt >= b0) & (mt < b1)
     if sel.any():
         cov[f"Mnu[{b0},{b1})"] = {"n": int(sel.sum()), "cov68": float(np.mean([rows[j]["in68"] for j in np.where(sel)[0]])),
                                   "cov95": float(np.mean([rows[j]["in95"] for j in np.where(sel)[0]])),
                                   "median_sigma": float(np.median([rows[j]["mnu_std"] for j in np.where(sel)[0]]))}
-R = np.array([r["ranks_all"] for r in rows])
-cov["all_params_cov68"] = {PARAM_NAMES[k]: float(np.mean((R[:, j] >= 0.16) & (R[:, j] <= 0.84))) for j, k in enumerate(free)}
-cov["all_params_cov95"] = {PARAM_NAMES[k]: float(np.mean((R[:, j] >= 0.025) & (R[:, j] <= 0.975))) for j, k in enumerate(free)}
+R = np.array([r["ranks_all"] for r in rows]).reshape(len(rows), -1)
+if len(rows):
+  cov["all_params_cov68"] = {PARAM_NAMES[k]: float(np.mean((R[:, j] >= 0.16) & (R[:, j] <= 0.84))) for j, k in enumerate(free)}
+  cov["all_params_cov95"] = {PARAM_NAMES[k]: float(np.mean((R[:, j] >= 0.025) & (R[:, j] <= 0.975))) for j, k in enumerate(free)}
 res["nwLH_test"] = cov
 print(json.dumps(cov, indent=1), flush=True)
 
