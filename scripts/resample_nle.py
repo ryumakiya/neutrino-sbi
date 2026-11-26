@@ -24,11 +24,15 @@ ap = argparse.ArgumentParser()
 ap.add_argument("tag"); ap.add_argument("--prior", default="A", choices=["A", "B"])
 ap.add_argument("--nwalk", type=int, default=32); ap.add_argument("--nstep", type=int, default=3000)
 ap.add_argument("--ntest", type=int, default=100)
+ap.add_argument("--moves", default="stretch", choices=["stretch", "de"], help="emcee moves; 'de' = DEMove 0.8 + DESnookerMove 0.2")
+ap.add_argument("--device", default=None)
+ap.add_argument("--sets", nargs="+", default=None)
+ap.add_argument("--suffix", default="")
 ap.add_argument("--planck", default="data/planck2018_base_mnu_plikHM_TTTEEE_lowl_lowE_lensing.npz")
 args = ap.parse_args()
 root = os.path.join(os.path.dirname(__file__), "..")
 run = os.path.join(root, "runs", "nle", args.tag)
-dev = "cuda" if torch.cuda.is_available() else "cpu"
+dev = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
 E = torch.load(os.path.join(run, "nle_ensemble.pt"), weights_only=False)
 rargs = E["args"]
 ests = [e.to(dev).eval() for e in E["estimators"]]
@@ -81,6 +85,8 @@ def make_logpost(x_obs, mnu_true):
 
 res = {"tag": args.tag, "prior": args.prior, "nwalk": args.nwalk, "nstep": args.nstep}
 for cosmo, mtrue in TRUE.items():
+    if args.sets and cosmo not in args.sets:
+        continue
     f = os.path.join(run, f"samples_{cosmo}.npz")
     T = np.load(f)["t"][: args.ntest] if os.path.exists(f) else summaries(cosmo)
     t0 = time.time(); rows, all_s = [], []
@@ -88,7 +94,8 @@ for cosmo, mtrue in TRUE.items():
         r = np.random.default_rng(5000 + j)
         p0 = np.array([FID[free]]) + 1e-3 * (hi[free] - lo[free]) * r.standard_normal((args.nwalk, len(free)))
         p0[:, free.index(5)] = np.abs(p0[:, free.index(5)]) + 0.05
-        s = emcee.EnsembleSampler(args.nwalk, len(free), make_logpost(x, mtrue), vectorize=True)
+        mv = [(emcee.moves.DEMove(), 0.8), (emcee.moves.DESnookerMove(), 0.2)] if args.moves == "de" else None
+        s = emcee.EnsembleSampler(args.nwalk, len(free), make_logpost(x, mtrue), vectorize=True, moves=mv)
         s.run_mcmc(p0, args.nstep, progress=False)
         tau = s.get_autocorr_time(tol=0, discard=args.nstep // 3)
         ch = s.get_chain(discard=args.nstep // 3, flat=True, thin=max(1, int(np.max(tau) // 2)))
@@ -109,5 +116,5 @@ for cosmo, mtrue in TRUE.items():
         d.update(cov68=float(np.mean((qs >= 0.16) & (qs <= 0.84))), cov95=float(np.mean((qs >= 0.025) & (qs <= 0.975))))
     res[cosmo] = d
     print(cosmo, json.dumps(d), flush=True)
-    np.savez(os.path.join(run, f"resampled_{args.prior}_{cosmo}.npz"), rows=json.dumps(rows))
-json.dump(res, open(os.path.join(run, f"resample_{args.prior}.json"), "w"), indent=1)
+    np.savez(os.path.join(run, f"resampled_{args.prior}{args.suffix}_{cosmo}.npz"), rows=json.dumps(rows))
+json.dump(res, open(os.path.join(run, f"resample_{args.prior}{args.suffix}.json"), "w"), indent=1)
