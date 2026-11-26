@@ -1,0 +1,100 @@
+"""Re-run only the posterior sampling for a trained NLE run (no retraining), optionally with a
+different prior, with the likelihood ensemble evaluated on the GPU inside emcee (vectorized), and
+with emcee's autocorrelation-time convergence check.
+
+Inputs: runs/nle/<tag>/nle_ensemble.pt and samples_<cosmo>.npz (compressed summaries 't').
+Prior variants:
+  --prior A : box prior x Planck 5x5 Gaussian on (Om,Ob,h,ns,s8), centred on the fiducial (as trained run)
+  --prior B : as A but the Planck 6x6 Gaussian incl. Planck's Mnu information, centred on the true Mnu
+Usage: python resample_nle.py <tag> --prior A [--nwalk 32 --nstep 3000 --ntest 100]
+"""
+import argparse
+import json
+import os
+import time
+
+import emcee
+import numpy as np
+import torch
+
+from neutrino_sbi.nle import NWLH_HIGH, NWLH_LOW, PARAM_NAMES, nwlh_prior
+from sbi.inference import likelihood_estimator_based_potential
+
+ap = argparse.ArgumentParser()
+ap.add_argument("tag"); ap.add_argument("--prior", default="A", choices=["A", "B"])
+ap.add_argument("--nwalk", type=int, default=32); ap.add_argument("--nstep", type=int, default=3000)
+ap.add_argument("--ntest", type=int, default=100)
+ap.add_argument("--planck", default="data/planck2018_base_mnu_plikHM_TTTEEE_lowl_lowE_lensing.npz")
+args = ap.parse_args()
+root = os.path.join(os.path.dirname(__file__), "..")
+run = os.path.join(root, "runs", "nle", args.tag)
+dev = "cuda" if torch.cuda.is_available() else "cpu"
+E = torch.load(os.path.join(run, "nle_ensemble.pt"), weights_only=False)
+rargs = E["args"]
+ests = [e.to(dev).eval() for e in E["estimators"]]
+lo, hi = np.array(NWLH_LOW), np.array(NWLH_HIGH)
+if rargs.get("mnu_min") is not None:
+    lo[5] = rargs["mnu_min"]
+prior = nwlh_prior(device=dev, mnu_min=rargs.get("mnu_min"))
+FID = np.array([0.3175, 0.049, 0.6711, 0.9624, 0.834, 0.0, -1.0])
+free = [k for k in range(7) if not (rargs.get("fix_w") and PARAM_NAMES[k] == "w")]
+pl = np.load(os.path.join(root, args.planck))
+TRUE = {"fiducial_ZA": 0.0, "Mnu_p": 0.1, "Mnu_pp": 0.2, "Mnu_ppp": 0.4}
+
+
+def make_logpost(x_obs, mnu_true):
+    pots = [likelihood_estimator_based_potential(e, prior, torch.as_tensor(x_obs, dtype=torch.float32, device=dev)[None],
+                                                 enable_transform=False)[0] for e in ests]
+    if args.prior == "A":
+        idx, prec, mu = list(range(5)), np.linalg.inv(pl["cov"]), FID[:5]
+    else:
+        idx, prec = list(range(6)), np.linalg.inv(pl["cov6"]); mu = FID[:6].copy(); mu[5] = mnu_true
+    def logpost(p):
+        full = np.tile(FID, (len(p), 1)); full[:, free] = p
+        inside = np.all((full >= lo) & (full <= hi), axis=1)
+        lp = np.full(len(p), -np.inf)
+        if inside.any():
+            th = torch.as_tensor(full[inside], dtype=torch.float32, device=dev)
+            with torch.no_grad():
+                ll = torch.stack([pot(th) for pot in pots])
+            lp[inside] = (torch.logsumexp(ll, 0) - np.log(len(pots))).cpu().numpy()
+            dl = full[inside][:, idx] - mu
+            lp[inside] += -0.5 * np.einsum("ni,ij,nj->n", dl, prec, dl)
+        return lp
+    return logpost
+
+
+res = {"tag": args.tag, "prior": args.prior, "nwalk": args.nwalk, "nstep": args.nstep}
+for cosmo, mtrue in TRUE.items():
+    f = os.path.join(run, f"samples_{cosmo}.npz")
+    if not os.path.exists(f):
+        continue
+    T = np.load(f)["t"][: args.ntest]
+    t0 = time.time(); rows, all_s = [], []
+    for j, x in enumerate(T):
+        r = np.random.default_rng(5000 + j)
+        p0 = np.array([FID[free]]) + 1e-3 * (hi[free] - lo[free]) * r.standard_normal((args.nwalk, len(free)))
+        p0[:, free.index(5)] = np.abs(p0[:, free.index(5)]) + 0.05
+        s = emcee.EnsembleSampler(args.nwalk, len(free), make_logpost(x, mtrue), vectorize=True)
+        s.run_mcmc(p0, args.nstep, progress=False)
+        tau = s.get_autocorr_time(tol=0, discard=args.nstep // 3)
+        ch = s.get_chain(discard=args.nstep // 3, flat=True, thin=max(1, int(np.max(tau) // 2)))
+        m = ch[:, free.index(5)]
+        q = float((m < mtrue).mean())
+        rows.append({"mean": float(m.mean()), "std": float(m.std()), "ul95": float(np.quantile(m, 0.95)), "rank": q,
+                     "tau_max": float(np.max(tau)), "n_over_tau": float((args.nstep - args.nstep // 3) / np.max(tau)),
+                     "acc": float(np.mean(s.acceptance_fraction))})
+        all_s.append(ch)
+    dt = time.time() - t0
+    d = {"n": len(rows), "sec_per_sim": round(dt / len(rows), 2),
+         "mean_of_mnu_mean": float(np.mean([r["mean"] for r in rows])), "median_sigma": float(np.median([r["std"] for r in rows])),
+         "median_ul95": float(np.median([r["ul95"] for r in rows])),
+         "median_n_over_tau": float(np.median([r["n_over_tau"] for r in rows])),
+         "min_n_over_tau": float(np.min([r["n_over_tau"] for r in rows]))}
+    if mtrue > 0:
+        qs = np.array([r["rank"] for r in rows])
+        d.update(cov68=float(np.mean((qs >= 0.16) & (qs <= 0.84))), cov95=float(np.mean((qs >= 0.025) & (qs <= 0.975))))
+    res[cosmo] = d
+    print(cosmo, json.dumps(d), flush=True)
+    np.savez(os.path.join(run, f"resampled_{args.prior}_{cosmo}.npz"), rows=json.dumps(rows))
+json.dump(res, open(os.path.join(run, f"resample_{args.prior}.json"), "w"), indent=1)

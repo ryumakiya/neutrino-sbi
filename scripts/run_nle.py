@@ -131,6 +131,10 @@ for s in range(args.n_ens):
     ests.append(est)
     print(f"flow {s} trained, epochs {len(inf.summary['epochs_trained']) and inf.summary['epochs_trained'][-1]}", flush=True)
 
+torch.save({"estimators": ests, "args": vars(args)}, os.path.join(out, "nle_ensemble.pt"))
+if args.compressor == "mlp":
+    torch.save({"net": net.state_dict(), "feat_mu": feat_mu, "feat_sd": feat_sd}, os.path.join(out, "compressor.pt"))
+np.savez(os.path.join(out, "summaries_nwlh.npz"), t=t_c, theta=theta, sims=sims, te=te, ctr=ctr, ntr=ntr)
 free = [k for k in range(7) if not (args.fix_w and PARAM_NAMES[k] == "w")]
 if args.planck_prior:
     _pp = np.load(args.planck_prior); _pidx = list(range(_pp["cov"].shape[0]))       # 0..4 (or 0..5)
@@ -214,7 +218,9 @@ for cosmo, mtrue in TRUE_ZA.items():
     if len(Xs) == 0:
         print(cosmo, "not available yet", flush=True); continue
     tc = compress(Xs)
-    rr = [summarize(sample(tc[j], 1000 + j), mtrue if mtrue > 0 else None) for j in range(len(tc))]
+    smps = [sample(tc[j], 1000 + j) for j in range(len(tc))]
+    np.savez(os.path.join(out, f"samples_{cosmo}.npz"), samples=np.array(smps), t=tc, free=np.array(free))
+    rr = [summarize(sm, mtrue if mtrue > 0 else None) for sm in smps]
     d = {"n": len(rr), "mean_of_mnu_mean": float(np.mean([r["mnu_mean"] for r in rr])),
          "median_sigma": float(np.median([r["mnu_std"] for r in rr])),
          "median_ul95": float(np.median([r["mnu_ul95"] for r in rr]))}
