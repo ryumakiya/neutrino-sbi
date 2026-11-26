@@ -204,7 +204,7 @@ for b0, b1 in [(0.0, 0.2), (0.2, 0.5), (0.5, 1.01), (0.0, 1.01)]:
         cov[f"Mnu[{b0},{b1})"] = {"n": int(sel.sum()), "cov68": float(np.mean([rows[j]["in68"] for j in np.where(sel)[0]])),
                                   "cov95": float(np.mean([rows[j]["in95"] for j in np.where(sel)[0]])),
                                   "median_sigma": float(np.median([rows[j]["mnu_std"] for j in np.where(sel)[0]]))}
-R = np.array([r["ranks_all"] for r in rows]).reshape(len(rows), -1)
+R = np.array([r["ranks_all"] for r in rows]) if rows else np.zeros((0, len(free)))
 if len(rows):
   cov["all_params_cov68"] = {PARAM_NAMES[k]: float(np.mean((R[:, j] >= 0.16) & (R[:, j] <= 0.84))) for j, k in enumerate(free)}
   cov["all_params_cov95"] = {PARAM_NAMES[k]: float(np.mean((R[:, j] >= 0.025) & (R[:, j] <= 0.975))) for j, k in enumerate(free)}

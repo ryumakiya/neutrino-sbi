@@ -42,6 +42,21 @@ pl = np.load(os.path.join(root, args.planck))
 TRUE = {"fiducial_ZA": 0.0, "Mnu_p": 0.1, "Mnu_pp": 0.2, "Mnu_ppp": 0.4}
 
 
+def summaries(cosmo):
+    """Compressed summaries t of the ZA test realizations (add_local..add_local+ntest, z axis), using the saved
+    MLP compressor and the same data transform as the trained run."""
+    from neutrino_sbi.compression import MLPCompressor
+    from neutrino_sbi.datasets import load_official
+    stats = {"pk": ("pk",), "bk": ("bk",), "pkbk": ("pk", "bk")}[rargs["stats"]]
+    X = load_official(cosmo, range(rargs["add_local"], rargs["add_local"] + args.ntest), (2,), stats)
+    if rargs.get("transform") == "asinh":
+        X = np.arcsinh(X / np.median(np.abs(load_official("fiducial", range(1000), (2,), stats)), 0))
+    C = torch.load(os.path.join(run, "compressor.pt"), weights_only=False)
+    net = MLPCompressor(X.shape[1], 7); net.load_state_dict(C["net"]); net.eval()
+    with torch.no_grad():
+        return net(torch.as_tensor((X - C["feat_mu"]) / C["feat_sd"], dtype=torch.float32)).numpy()
+
+
 def make_logpost(x_obs, mnu_true):
     pots = [likelihood_estimator_based_potential(e, prior, torch.as_tensor(x_obs, dtype=torch.float32, device=dev)[None],
                                                  enable_transform=False)[0] for e in ests]
@@ -67,9 +82,7 @@ def make_logpost(x_obs, mnu_true):
 res = {"tag": args.tag, "prior": args.prior, "nwalk": args.nwalk, "nstep": args.nstep}
 for cosmo, mtrue in TRUE.items():
     f = os.path.join(run, f"samples_{cosmo}.npz")
-    if not os.path.exists(f):
-        continue
-    T = np.load(f)["t"][: args.ntest]
+    T = np.load(f)["t"][: args.ntest] if os.path.exists(f) else summaries(cosmo)
     t0 = time.time(); rows, all_s = [], []
     for j, x in enumerate(T):
         r = np.random.default_rng(5000 + j)
