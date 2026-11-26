@@ -444,3 +444,17 @@
     - CPU の列(scripts/paper_stretch_cpu.sh):DE の B が終わるのを待つ → B 全部 → P(Mnu_pp、Mnu_ppp)
     - 結果のファイル名には _stretch / _stretch_a / _stretch_b を付けて、DE の結果と区別する。
   - 見込み(1 本 約 110〜220 秒として):P+B は 11/28 の朝、B も 11/28 の朝、P は 11/28 の夕方〜夜(20 時前後)。
+- **07:25 学習用 P の y 軸方向の測定を一時停止した(ユーザーの決定)**
+  - x 軸はあと約 40 本(1962/2000)なので、x 軸は完走させる。そのあと y 軸に入る前に止まるよう、監視の処理で止める(停止した時刻は logs/pk_pause.log に記録される)。
+  - **再開の手順**:本番(stretch)がすべて終わったら、同じコマンドを実行する。
+    `nohup /home/ryu/miniconda3/envs/neutrino-sbi/bin/python scripts/measure_pk_official.py latin_hypercube_nwLH 0 1999 --axes 2 0 1 --threads 3 > logs/nwLH_pkRS.log 2>&1 &`
+    測定済みのものは飛ばすので、y 軸の続きから始まる。
+- **07:25 本番(stretch)の列を組み直した**(P の負担を CPU 側に寄せた)
+  - GPU:P+B の全セット → P(fiducial_ZA)
+  - CPU:DE の B の終了を待つ → B の全セット → P(Mnu_p、Mnu_pp、Mnu_ppp)
+  - 見込み(GPU は 1 本 約 220 秒、CPU は P の測定が止まった後で約 100 秒):
+    - P+B:11/28 の 7 時半ごろ
+    - P(GPU 分):11/28 の 13 時半ごろ
+    - B:11/27 の 19〜20 時ごろ
+    - P(CPU 分):11/28 の 4 時ごろ
+    - → 全部が終わるのは 11/28 の昼過ぎ
