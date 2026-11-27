@@ -33,6 +33,13 @@ ap.add_argument("--nwalk", type=int, default=32); ap.add_argument("--nstep", typ
 ap.add_argument("--ntest", type=int, default=100); ap.add_argument("--ncov", type=int, default=15000)
 ap.add_argument("--sets", nargs="+", default=None); ap.add_argument("--suffix", default="")
 ap.add_argument("--diag", action="store_true")
+ap.add_argument("--cov", default="fid", choices=["fid", "za", "interp"],
+                help="fid: constant C from the fiducial (2LPT) sims; za: constant C from fiducial_ZA realizations "
+                     "400-499 x 3 axes (ZA ICs, unused in training and testing); interp: C(Mnu) linearly interpolated "
+                     "between the four ZA sets (realizations 400-499 x 3 axes each; Mnu clamped to [0, 0.4]), with the "
+                     "-1/2 ln|C| term; dependence on the other parameters ignored")
+ap.add_argument("--min-n-over-tau", type=float, default=0.0)
+ap.add_argument("--max-nstep", type=int, default=48000)
 ap.add_argument("--planck", default="data/planck2018_base_mnu_plikHM_TTTEEE_lowl_lowE_lensing.npz")
 args = ap.parse_args()
 torch.set_num_threads(1)
@@ -75,6 +82,27 @@ else:
     t_cov = compress("fiducial", range(args.ncov))
     np.savez(cache, th_tr=th_tr, t_tr=t_tr, t_cov=t_cov)
 prec = hartlap_precision(t_cov)
+if args.cov != "fid":
+    MK = np.array(list(TRUE.values()))
+    Cz = []
+    for c in TRUE:
+        tz = compress(c, range(400, 500), (0, 1, 2)); n_, p_ = tz.shape
+        Cz.append(np.cov(tz, rowvar=False) * (n_ - 1) / (n_ - p_ - 2))      # Hartlap: inv of this = debiased precision
+    Cz = np.array(Cz)
+    if args.cov == "za":
+        prec = np.linalg.inv(Cz[0])
+    Cf_ = np.linalg.inv(hartlap_precision(t_cov))
+    print("ZA covariances (realizations 400-499 x 3 axes): diagonal / fiducial-2LPT diagonal per set:",
+          (np.diagonal(Cz, axis1=1, axis2=2) / np.diag(Cf_)).round(2).tolist(), flush=True)
+
+
+def cov_terms(mnu):
+    """precision (n,7,7) and ln|C| (n,) at each Mnu for --cov interp"""
+    m = np.clip(mnu, MK[0], MK[-1])
+    k = np.clip(np.searchsorted(MK, m, side="right") - 1, 0, len(MK) - 2)
+    w = (m - MK[k]) / (MK[k + 1] - MK[k])
+    Cm = (1 - w)[:, None, None] * Cz[k] + w[:, None, None] * Cz[k + 1]
+    return np.linalg.inv(Cm), np.linalg.slogdet(Cm)[1]
 print(f"mean-emulator training set {len(t_tr)}, covariance from {len(t_cov)} fiducial sims", flush=True)
 
 if args.emu == "quad":
@@ -132,7 +160,11 @@ def make_logpost(x_obs, mnu_true):
         lp = np.full(len(p), -np.inf)
         if inside.any():
             r = x_obs - mu(full[inside])
-            lp[inside] = -0.5 * np.einsum("ni,ij,nj->n", r, prec, r)
+            if args.cov == "interp":
+                P_, ld_ = cov_terms(full[inside][:, 5])
+                lp[inside] = -0.5 * np.einsum("ni,nij,nj->n", r, P_, r) - 0.5 * ld_
+            else:
+                lp[inside] = -0.5 * np.einsum("ni,ij,nj->n", r, prec, r)
             if idx:
                 dl = full[inside][:, idx] - pm
                 lp[inside] += -0.5 * np.einsum("ni,ij,nj->n", dl, pp, dl)
@@ -140,7 +172,8 @@ def make_logpost(x_obs, mnu_true):
     return logpost
 
 
-res = {"tag": args.tag, "emu": args.emu, "prior": args.prior, "nwalk": args.nwalk, "nstep": args.nstep,
+cs = "" if args.cov == "fid" else f"_cov{args.cov}"
+res = {"tag": args.tag, "emu": args.emu, "cov": args.cov, "prior": args.prior, "nwalk": args.nwalk, "nstep": args.nstep,
        "emulator_bias_over_sigma": diag}
 for cosmo, mtrue in TRUE.items():
     if args.sets and cosmo not in args.sets:
@@ -154,12 +187,17 @@ for cosmo, mtrue in TRUE.items():
         p0[:, free.index(5)] = np.abs(p0[:, free.index(5)]) + 0.05
         s = emcee.EnsembleSampler(args.nwalk, len(free), make_logpost(x, mtrue), vectorize=True)
         s.run_mcmc(p0, args.nstep, progress=False)
-        tau = s.get_autocorr_time(tol=0, discard=args.nstep // 3)
-        ch = s.get_chain(discard=args.nstep // 3, flat=True, thin=max(1, int(np.max(tau) // 2)))
+        n = args.nstep
+        tau = s.get_autocorr_time(tol=0, discard=n // 3)
+        while args.min_n_over_tau and (n - n // 3) / np.max(tau) < args.min_n_over_tau and n < args.max_nstep:
+            add = min(args.max_nstep - n, max(args.nstep // 2, int(1.6 * args.min_n_over_tau * np.max(tau)) - n))
+            s.run_mcmc(None, add, progress=False); n += add
+            tau = s.get_autocorr_time(tol=0, discard=n // 3)
+        ch = s.get_chain(discard=n // 3, flat=True, thin=max(1, int(np.max(tau) // 2)))
         m = ch[:, free.index(5)]
         rows.append({"mean": float(m.mean()), "std": float(m.std()), "ul95": float(np.quantile(m, 0.95)),
                      "rank": float((m < mtrue).mean()), "q": np.quantile(m, [0.025, 0.16, 0.5, 0.84, 0.975]).tolist(),
-                     "tau_max": float(np.max(tau)), "n_over_tau": float((args.nstep - args.nstep // 3) / np.max(tau)),
+                     "nstep": n, "tau_max": float(np.max(tau)), "n_over_tau": float((n - n // 3) / np.max(tau)),
                      "acc": float(np.mean(s.acceptance_fraction))})
     d = {"n": len(rows), "sec_per_sim": round((time.time() - t0) / len(rows), 2),
          "mean_of_mnu_mean": float(np.mean([q["mean"] for q in rows])), "median_sigma": float(np.median([q["std"] for q in rows])),
@@ -171,5 +209,5 @@ for cosmo, mtrue in TRUE.items():
         d.update(cov68=float(np.mean((qs >= 0.16) & (qs <= 0.84))), cov95=float(np.mean((qs >= 0.025) & (qs <= 0.975))))
     res[cosmo] = d
     print(cosmo, json.dumps(d), flush=True)
-    np.savez(os.path.join(run, f"gauss_{args.emu}_{args.prior}{args.suffix}_{cosmo}.npz"), rows=json.dumps(rows))
-json.dump(res, open(os.path.join(run, f"gauss_{args.emu}_{args.prior}{args.suffix}.json"), "w"), indent=1)
+    np.savez(os.path.join(run, f"gauss_{args.emu}{cs}_{args.prior}{args.suffix}_{cosmo}.npz"), rows=json.dumps(rows))
+json.dump(res, open(os.path.join(run, f"gauss_{args.emu}{cs}_{args.prior}{args.suffix}.json"), "w"), indent=1)
