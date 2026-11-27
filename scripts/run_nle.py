@@ -19,14 +19,15 @@ import emcee
 import numpy as np
 import torch
 
-from neutrino_sbi.compression import moped_from_emulator, train_compressor
+from neutrino_sbi.compression import moped_from_emulator, train_compressor, train_imnn, train_vmim
+from neutrino_sbi.fisher import STEPS
 from neutrino_sbi.datasets import load_nwlh, load_official
 from neutrino_sbi.nle import NWLH_HIGH, NWLH_LOW, PARAM_NAMES, nwlh_prior, train_nle
 from sbi.inference import likelihood_estimator_based_potential
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--stats", default="bk", choices=["pk", "bk", "pkbk"])
-ap.add_argument("--compressor", default="moped", choices=["moped", "mlp"])
+ap.add_argument("--compressor", default="moped", choices=["moped", "mlp", "vmim", "imnn"])
 ap.add_argument("--fix-w", action="store_true")
 ap.add_argument("--n-ens", type=int, default=5)
 ap.add_argument("--ntest", type=int, default=200)
@@ -110,8 +111,26 @@ else:
     z = lambda x: (np.atleast_2d(x) - feat_mu) / feat_sd
     y = lambda t: (t - lo) / (hi - lo) * 2 - 1
     pv = np.random.default_rng(1).permutation(len(X_c)); nv = max(len(X_c) // 8, 20)
-    net, _ = train_compressor(z(X_c[pv[nv:]]), y(th_c[pv[nv:]]), z(X_c[pv[:nv]]), y(th_c[pv[:nv]]),
-                              device="cuda" if torch.cuda.is_available() else "cpu")
+    cdev = "cuda" if torch.cuda.is_available() else "cpu"
+    if args.compressor == "mlp":
+        net, _ = train_compressor(z(X_c[pv[nv:]]), y(th_c[pv[nv:]]), z(X_c[pv[:nv]]), y(th_c[pv[:nv]]), device=cdev)
+    elif args.compressor == "vmim":
+        net, vl = train_vmim(z(X_c[pv[nv:]]), y(th_c[pv[nv:]]), z(X_c[pv[:nv]]), y(th_c[pv[:nv]]), device=cdev)
+        print(f"VMIM: validation -log q = {vl:.3f}", flush=True)
+    else:   # IMNN at the fiducial point: Quijote fiducial (covariance) + derivative sets (LCDM central, Mnu 4-point)
+        zt = lambda a: z(tf(a))
+        fid = zt(load_official("fiducial", range(args.ncov), (2,), stats)); nf = int(0.8 * len(fid))
+        def dsets(rr, axes=(0, 1, 2)):
+            D = [((zt(load_official(p + "_p", rr, axes, stats)), zt(load_official(p + "_m", rr, axes, stats))),
+                  (1 / STEPS[p], -1 / STEPS[p])) for p in STEPS]
+            return D
+        half_l = args.add_local // 2 if args.add_local else 150
+        mn = lambda rr: ((tuple(zt(load_official(c, rr, (0, 1, 2), stats)) for c in TRUE_ZA)),
+                         (-21 / 1.2, 32 / 1.2, -12 / 1.2, 1 / 1.2))
+        der_tr = dsets(range(0, 400)) + [mn(range(0, int(0.8 * half_l)))]
+        der_va = dsets(range(400, 500)) + [mn(range(int(0.8 * half_l), half_l))]
+        net, Fv = train_imnn(fid[:nf], der_tr, fid[nf:], der_va, n_out=6, device=cdev)
+        print("IMNN: validation Fisher sigmas (Om,Ob,h,ns,s8,Mnu):", np.sqrt(np.diag(np.linalg.inv(Fv))).round(4), flush=True)
     dev = next(net.parameters()).device
     def compress(x):
         with torch.no_grad():
@@ -140,8 +159,8 @@ for s in range(args.n_ens):
     print(f"flow {s} trained, epochs {len(inf.summary['epochs_trained']) and inf.summary['epochs_trained'][-1]}", flush=True)
 
 torch.save({"estimators": ests, "args": vars(args)}, os.path.join(out, "nle_ensemble.pt"))
-if args.compressor == "mlp":
-    torch.save({"net": net.state_dict(), "feat_mu": feat_mu, "feat_sd": feat_sd}, os.path.join(out, "compressor.pt"))
+if args.compressor != "moped":
+    torch.save({"net": net.state_dict(), "feat_mu": feat_mu, "feat_sd": feat_sd, "kind": args.compressor}, os.path.join(out, "compressor.pt"))
 np.savez(os.path.join(out, "summaries_nwlh.npz"), t=t_c, theta=theta, sims=sims, te=te, ctr=ctr, ntr=ntr)
 free = [k for k in range(7) if not (args.fix_w and PARAM_NAMES[k] == "w")]
 if args.planck_prior:

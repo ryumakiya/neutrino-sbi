@@ -138,3 +138,86 @@ class QuadraticEmulator:
 def moped_from_emulator(theta, X, lo, hi, theta0, cov_sims):
     emu = QuadraticEmulator(theta, X, lo, hi)
     return ScoreCompressor(emu.mean(theta0)[0], emu.jacobian(theta0), hartlap_precision(cov_sims)), emu
+
+
+# ---------------------------------------------------------------------------
+# VMIM (variational mutual information maximisation; Jeffrey, Alsing & Lanusse 2021): train the compressor
+# f(x) -> t jointly with a conditional flow q(theta | t) by maximising E[log q(theta | f(x))] (zuko MAF).
+# ---------------------------------------------------------------------------
+def train_vmim(x_tr, y_tr, x_va, y_va, n_out=7, device="cpu", lr=1e-3, weight_decay=1e-4, batch=256,
+               max_epochs=2000, patience=50, seed=0):
+    import zuko
+    torch.manual_seed(seed)
+    comp = MLPCompressor(x_tr.shape[1], n_out).to(device)
+    flow = zuko.flows.MAF(features=y_tr.shape[1], context=n_out, transforms=3, hidden_features=(64, 64)).to(device)
+    params = list(comp.parameters()) + list(flow.parameters())
+    opt = torch.optim.AdamW(params, lr=lr, weight_decay=weight_decay)
+    x_tr, y_tr, x_va, y_va = (torch.as_tensor(a, dtype=torch.float32, device=device) for a in (x_tr, y_tr, x_va, y_va))
+    nll = lambda x, y: -flow(comp(x)).log_prob(y).mean()
+    best, state, wait = np.inf, None, 0
+    for ep in range(max_epochs):
+        comp.train(); flow.train()
+        perm = torch.randperm(len(x_tr), device=device)
+        for i in range(0, len(x_tr), batch):
+            idx = perm[i:i + batch]
+            loss = nll(x_tr[idx], y_tr[idx]); opt.zero_grad(); loss.backward(); opt.step()
+        comp.eval(); flow.eval()
+        with torch.no_grad():
+            vl = nll(x_va, y_va).item()
+        if vl < best:
+            best, wait = vl, 0
+            state = {k: v.detach().clone() for k, v in comp.state_dict().items()}
+        else:
+            wait += 1
+            if wait > patience:
+                break
+    comp.load_state_dict(state); comp.eval()
+    return comp, best
+
+
+# ---------------------------------------------------------------------------
+# IMNN (information maximising neural network; Charnock, Lavaux & Wandelt 2018): maximise ln det F of the network
+# summaries at the fiducial point, F = dmu^T C^-1 dmu, with C from fiducial sims and dmu from seed-matched
+# derivative sims; the regulariser lam * sum(log eig(C))^2 only fixes the summary scale (C -> 1, as their eq. 11,
+# but scale-invariant so it does not swamp ln det F early on). Early stopping on ln det F of validation sims.
+# fid: (n_fid, d); derivs: list of (plus, minus, step) with plus/minus (n_k, d) seed-matched, or for a forward
+# stencil (sets, weights): sets list of (n_k, d) arrays, derivative = sum_i w_i * mean f(sets_i).
+# ---------------------------------------------------------------------------
+def train_imnn(fid_tr, der_tr, fid_va, der_va, n_out, device="cpu", lr=1e-3, weight_decay=1e-4, lam=1.0,
+               nbatch_fid=2000, max_epochs=3000, patience=100, seed=0):
+    torch.manual_seed(seed)
+    net = MLPCompressor(fid_tr.shape[1], n_out, dropout=0.0).to(device)   # no dropout: keeps seed-matched pairs exact
+    opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=weight_decay)
+    T = lambda a: torch.as_tensor(a, dtype=torch.float32, device=device)
+    fid_tr, fid_va = T(fid_tr), T(fid_va)
+    conv = lambda D: [(tuple(T(s) for s in sets), torch.as_tensor(w, dtype=torch.float32, device=device)) for sets, w in D]
+    der_tr, der_va = conv(der_tr), conv(der_va)
+
+    def logdetF(fid, der, train):
+        f = net(fid[torch.randperm(len(fid), device=device)[:nbatch_fid]] if train else fid)
+        C = torch.cov(f.T); Ci = torch.linalg.inv(C)
+        dmu = torch.stack([sum(wi * net(s).mean(0) for wi, s in zip(w, sets)) for sets, w in der])   # (n_par, n_out)
+        F = dmu @ Ci @ dmu.T
+        reg = (torch.log(torch.linalg.eigvalsh(C)) ** 2).sum()     # scale-only regulariser (F is invariant to it)
+        return torch.linalg.slogdet(F)[1], reg, F
+
+    best, state, wait = -np.inf, None, 0
+    for ep in range(max_epochs):
+        net.train()
+        ld, reg, _ = logdetF(fid_tr, der_tr, True)
+        loss = -ld + lam * reg
+        opt.zero_grad(); loss.backward(); opt.step()
+        net.eval()
+        with torch.no_grad():
+            ldv, _, _ = logdetF(fid_va, der_va, False)
+        if ldv.item() > best:
+            best, wait = ldv.item(), 0
+            state = {k: v.detach().clone() for k, v in net.state_dict().items()}
+        else:
+            wait += 1
+            if wait > patience:
+                break
+    net.load_state_dict(state); net.eval()
+    with torch.no_grad():
+        _, _, Fv = logdetF(fid_va, der_va, False)
+    return net, Fv.cpu().numpy()

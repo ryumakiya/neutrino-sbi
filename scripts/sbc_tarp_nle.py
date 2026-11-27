@@ -8,7 +8,9 @@ sample the posterior with emcee stretch over all 7 parameters (w free, as in the
     z-scored parameters); check_tarp gives the area-to-curve (ATC) and KS p-value
   - HPD coverage: joint 7D HPD region (fraction of draws with higher posterior density than the truth, using the
     exact log-posterior), and the 1D Mnu HPD interval (Gaussian KDE of the Mnu draws)
-Usage: python sbc_tarp_nle.py <tag> [--nwalk 32 --nstep 6000 --ntest 200 --ndraw 1000 --device cuda]
+Chains shorter than --min-n-over-tau autocorrelation times are extended (up to --max-nstep), so every test sim
+reaches N/tau >= 50 unless it hits the cap (reported).
+Usage: python sbc_tarp_nle.py <tag> [--nwalk 32 --nstep 8000 --ntest 200 --ndraw 1000 --device cuda]
 Output: runs/nle/<tag>/sbc_tarp{suffix}.json and sbc_tarp{suffix}_rows.npz
 """
 import argparse
@@ -30,6 +32,8 @@ ap.add_argument("tag")
 ap.add_argument("--nwalk", type=int, default=32); ap.add_argument("--nstep", type=int, default=6000)
 ap.add_argument("--ntest", type=int, default=200); ap.add_argument("--ndraw", type=int, default=1000)
 ap.add_argument("--device", default=None); ap.add_argument("--suffix", default="")
+ap.add_argument("--min-n-over-tau", type=float, default=50.0, help="extend a chain until N/tau reaches this ...")
+ap.add_argument("--max-nstep", type=int, default=48000, help="... or this many steps")
 args = ap.parse_args()
 root = os.path.join(os.path.dirname(__file__), "..")
 run = os.path.join(root, "runs", "nle", args.tag)
@@ -68,8 +72,13 @@ for j in range(len(te)):
     p0 = lo + (hi - lo) * r.uniform(size=(args.nwalk, D))
     s = emcee.EnsembleSampler(args.nwalk, D, lpf, vectorize=True)
     s.run_mcmc(p0, args.nstep, progress=False)
-    tau = s.get_autocorr_time(tol=0, discard=args.nstep // 3)
-    ch = s.get_chain(discard=args.nstep // 3, flat=True, thin=max(1, int(np.max(tau) // 2)))
+    n = args.nstep
+    tau = s.get_autocorr_time(tol=0, discard=n // 3)
+    while (n - n // 3) / np.max(tau) < args.min_n_over_tau and n < args.max_nstep:   # extend slow chains
+        add = min(args.max_nstep - n, max(args.nstep // 2, int(1.6 * args.min_n_over_tau * np.max(tau)) - n))
+        s.run_mcmc(None, add, progress=False); n += add
+        tau = s.get_autocorr_time(tol=0, discard=n // 3)
+    ch = s.get_chain(discard=n // 3, flat=True, thin=max(1, int(np.max(tau) // 2)))
     dr = ch[r.choice(len(ch), args.ndraw, replace=len(ch) < args.ndraw)]
     truth = TH[j]
     lp_d, lp_t = lpf(dr), lpf(truth)[0]
@@ -78,12 +87,12 @@ for j in range(len(te)):
     rows.append({"rank": (dr < truth).mean(0).tolist(), "hpd_joint": float((lp_d > lp_t).mean()),
                  "hpd_mnu": float((kde(m) > kde(truth[5])[0]).mean()),
                  "mnu_mean": float(m.mean()), "mnu_std": float(m.std()), "n_draw_indep": len(ch),
-                 "tau_max": float(np.max(tau)), "n_over_tau": float((args.nstep - args.nstep // 3) / np.max(tau)),
+                 "nstep": n, "tau_max": float(np.max(tau)), "n_over_tau": float((n - n // 3) / np.max(tau)),
                  "acc": float(np.mean(s.acceptance_fraction))})
     draws.append(dr)
     if (j + 1) % 10 == 0:
-        print(f"{j+1}/{len(te)}  {(time.time()-t0)/(j+1):.0f} s/sim  min N/tau so far "
-              f"{min(x['n_over_tau'] for x in rows):.1f}", flush=True)
+        print(f"{j+1}/{len(te)}  {(time.time()-t0)/(j+1):.0f} s/sim  N/tau min {min(x['n_over_tau'] for x in rows):.1f}"
+              f"  extended {sum(x['nstep'] > args.nstep for x in rows)}  max nstep {max(x['nstep'] for x in rows)}", flush=True)
 
 draws = np.array(draws)                                   # (ntest, ndraw, 7)
 R = np.array([x["rank"] for x in rows])
@@ -100,6 +109,7 @@ atc, ks_p = check_tarp(ecp, alpha)
 lv = np.linspace(0, 1, 21)
 hj, hm = np.array([x["hpd_joint"] for x in rows]), np.array([x["hpd_mnu"] for x in rows])
 res = {"tag": args.tag, "ntest": len(te), "nwalk": args.nwalk, "nstep": args.nstep, "ndraw": args.ndraw,
+       "n_extended": int(sum(x["nstep"] > args.nstep for x in rows)), "max_nstep_used": int(max(x["nstep"] for x in rows)),
        "sec_per_sim": round((time.time() - t0) / len(te), 1),
        "median_n_over_tau": float(np.median([x["n_over_tau"] for x in rows])),
        "min_n_over_tau": float(np.min([x["n_over_tau"] for x in rows])),
