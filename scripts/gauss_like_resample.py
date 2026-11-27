@@ -1,0 +1,175 @@
+"""Item (c): Gaussian-likelihood MCMC on the same 7D compressed summaries t as the NLE (comparison baseline).
+
+  ln L(theta) = -1/2 (t - mu(theta))^T C^-1 (t - mu(theta))      (C constant)
+  - t: the trained run's MLP compressor applied to the same data (same transform), exactly as in resample_nle.py
+  - mu(theta): emulator of the mean of t, fitted to the run's NLE training set (nwLH NLE-train sims + second half of
+    the near-fiducial local sets, realizations add_local/2..add_local-1, 3 axes), never the test realizations:
+      --emu quad : per-component quadratic polynomial in theta (least squares, QuadraticEmulator)
+      --emu mlp  : small MLP (7 -> 64 -> 64 -> 7, MSE, early stopping on a 1/8 validation split)
+  - C: covariance of t over the Quijote fiducial sims (z axis, --ncov), Hartlap-corrected precision
+  - prior and sampler identical to resample_nle.py (box prior x Planck prior A/B/none; emcee stretch, same p0 seeds)
+--diag only reports the emulator accuracy: (mean t of test realizations - mu(theta_true)) / sigma(t) for the ZA sets.
+Usage: python gauss_like_resample.py <tag> --emu mlp --prior B [--nwalk 32 --nstep 6000 --ntest 100] [--diag]
+Output: runs/nle/<tag>/gauss_<emu>_<prior><suffix>.json (+ per-set rows npz)
+"""
+import argparse
+import json
+import os
+import time
+
+import emcee
+import numpy as np
+import torch
+from torch import nn
+
+from neutrino_sbi.compression import MLPCompressor, QuadraticEmulator, hartlap_precision
+from neutrino_sbi.datasets import load_official
+from neutrino_sbi.nle import NWLH_HIGH, NWLH_LOW, PARAM_NAMES
+
+ap = argparse.ArgumentParser()
+ap.add_argument("tag"); ap.add_argument("--emu", default="mlp", choices=["quad", "mlp"])
+ap.add_argument("--prior", default="B", choices=["A", "B", "none"])
+ap.add_argument("--nwalk", type=int, default=32); ap.add_argument("--nstep", type=int, default=6000)
+ap.add_argument("--ntest", type=int, default=100); ap.add_argument("--ncov", type=int, default=15000)
+ap.add_argument("--sets", nargs="+", default=None); ap.add_argument("--suffix", default="")
+ap.add_argument("--diag", action="store_true")
+ap.add_argument("--planck", default="data/planck2018_base_mnu_plikHM_TTTEEE_lowl_lowE_lensing.npz")
+args = ap.parse_args()
+torch.set_num_threads(1)
+root = os.path.join(os.path.dirname(__file__), "..")
+run = os.path.join(root, "runs", "nle", args.tag)
+rargs = torch.load(os.path.join(run, "nle_ensemble.pt"), weights_only=False)["args"]
+stats = {"pk": ("pk",), "bk": ("bk",), "pkbk": ("pk", "bk")}[rargs["stats"]]
+lo, hi = np.array(NWLH_LOW), np.array(NWLH_HIGH)
+if rargs.get("mnu_min") is not None:
+    lo[5] = rargs["mnu_min"]
+FID = np.array([0.3175, 0.049, 0.6711, 0.9624, 0.834, 0.0, -1.0])
+free = [k for k in range(7) if not (rargs.get("fix_w") and PARAM_NAMES[k] == "w")]
+pl = np.load(os.path.join(root, args.planck))
+TRUE = {"fiducial_ZA": 0.0, "Mnu_p": 0.1, "Mnu_pp": 0.2, "Mnu_ppp": 0.4}
+
+C = torch.load(os.path.join(run, "compressor.pt"), weights_only=False)
+net = MLPCompressor(C["feat_mu"].shape[0], 7); net.load_state_dict(C["net"]); net.eval()
+_scale = np.median(np.abs(load_official("fiducial", range(1000), (2,), stats)), 0)
+
+
+def compress(cosmo, idx, axes=(2,)):
+    X = load_official(cosmo, idx, axes, stats)
+    if rargs.get("transform") == "asinh":
+        X = np.arcsinh(X / _scale)
+    with torch.no_grad():
+        return net(torch.as_tensor((X - C["feat_mu"]) / C["feat_sd"], dtype=torch.float32)).numpy()
+
+
+cache = os.path.join(run, "gauss_cache.npz")
+if os.path.exists(cache):
+    Z = np.load(cache); th_tr, t_tr, t_cov = Z["th_tr"], Z["t_tr"], Z["t_cov"]
+else:
+    S = np.load(os.path.join(run, "summaries_nwlh.npz"))
+    th_tr, t_tr = [S["theta"][S["ntr"]]], [S["t"][S["ntr"]]]
+    half, n = rargs["add_local"] // 2, rargs["add_local"]
+    for c, m in TRUE.items():
+        tl = compress(c, range(half, n), (0, 1, 2)); th = FID.copy(); th[5] = m
+        th_tr.append(np.tile(th, (len(tl), 1))); t_tr.append(tl)
+    th_tr, t_tr = np.concatenate(th_tr), np.concatenate(t_tr)
+    t_cov = compress("fiducial", range(args.ncov))
+    np.savez(cache, th_tr=th_tr, t_tr=t_tr, t_cov=t_cov)
+prec = hartlap_precision(t_cov)
+print(f"mean-emulator training set {len(t_tr)}, covariance from {len(t_cov)} fiducial sims", flush=True)
+
+if args.emu == "quad":
+    Q = QuadraticEmulator(th_tr, t_tr, lo, hi)
+    mu = Q.mean
+else:
+    torch.manual_seed(0)
+    u = lambda th: torch.as_tensor((np.atleast_2d(th) - lo) / (hi - lo) * 2 - 1, dtype=torch.float32)
+    tm, ts = t_tr.mean(0), t_tr.std(0)
+    U, Y = u(th_tr), torch.as_tensor((t_tr - tm) / ts, dtype=torch.float32)
+    pv = torch.randperm(len(U)); nv = len(U) // 8; va, tr = pv[:nv], pv[nv:]
+    em = nn.Sequential(nn.Linear(7, 64), nn.GELU(), nn.Linear(64, 64), nn.GELU(), nn.Linear(64, 7))
+    opt = torch.optim.AdamW(em.parameters(), lr=3e-3, weight_decay=1e-5)
+    best, state, wait = np.inf, None, 0
+    for ep in range(5000):
+        em.train()
+        for b in tr[torch.randperm(len(tr))].split(256):
+            loss = ((em(U[b]) - Y[b]) ** 2).mean(); opt.zero_grad(); loss.backward(); opt.step()
+        em.eval()
+        with torch.no_grad():
+            vl = ((em(U[va]) - Y[va]) ** 2).mean().item()
+        if vl < best - 1e-6:
+            best, wait, state = vl, 0, {k: v.clone() for k, v in em.state_dict().items()}
+        else:
+            wait += 1
+            if wait > 200:
+                break
+    em.load_state_dict(state); em.eval()
+    print(f"MLP emulator: {ep+1} epochs, validation MSE {best:.4f} (per-component variance units)", flush=True)
+    def mu(th):
+        with torch.no_grad():
+            return em(u(th)).numpy() * ts + tm
+
+sd = np.sqrt(np.diag(np.linalg.inv(prec)))
+diag = {}
+for c, m in TRUE.items():
+    tt = compress(c, range(rargs["add_local"], rargs["add_local"] + args.ntest))
+    th = FID.copy(); th[5] = m
+    diag[c] = ((tt.mean(0) - mu(th)[0]) / sd).round(3).tolist()
+    print(f"{c}: (mean t_test - mu(theta)) / sigma(t) = {diag[c]}  (noise of the mean ~ {1/np.sqrt(len(tt)):.2f})", flush=True)
+if args.diag:
+    raise SystemExit
+
+
+def make_logpost(x_obs, mnu_true):
+    if args.prior == "none":
+        idx, pp, pm = [], None, None
+    elif args.prior == "A":
+        idx, pp, pm = list(range(5)), np.linalg.inv(pl["cov"]), FID[:5]
+    else:
+        idx, pp = list(range(6)), np.linalg.inv(pl["cov6"]); pm = FID[:6].copy(); pm[5] = mnu_true
+    def logpost(p):
+        full = np.tile(FID, (len(p), 1)); full[:, free] = p
+        inside = np.all((full >= lo) & (full <= hi), axis=1)
+        lp = np.full(len(p), -np.inf)
+        if inside.any():
+            r = x_obs - mu(full[inside])
+            lp[inside] = -0.5 * np.einsum("ni,ij,nj->n", r, prec, r)
+            if idx:
+                dl = full[inside][:, idx] - pm
+                lp[inside] += -0.5 * np.einsum("ni,ij,nj->n", dl, pp, dl)
+        return lp
+    return logpost
+
+
+res = {"tag": args.tag, "emu": args.emu, "prior": args.prior, "nwalk": args.nwalk, "nstep": args.nstep,
+       "emulator_bias_over_sigma": diag}
+for cosmo, mtrue in TRUE.items():
+    if args.sets and cosmo not in args.sets:
+        continue
+    f = os.path.join(run, f"samples_{cosmo}.npz")
+    T = np.load(f)["t"][: args.ntest] if os.path.exists(f) else compress(cosmo, range(rargs["add_local"], rargs["add_local"] + args.ntest))
+    t0 = time.time(); rows = []
+    for j, x in enumerate(T):
+        r = np.random.default_rng(5000 + j)
+        p0 = np.array([FID[free]]) + 1e-3 * (hi[free] - lo[free]) * r.standard_normal((args.nwalk, len(free)))
+        p0[:, free.index(5)] = np.abs(p0[:, free.index(5)]) + 0.05
+        s = emcee.EnsembleSampler(args.nwalk, len(free), make_logpost(x, mtrue), vectorize=True)
+        s.run_mcmc(p0, args.nstep, progress=False)
+        tau = s.get_autocorr_time(tol=0, discard=args.nstep // 3)
+        ch = s.get_chain(discard=args.nstep // 3, flat=True, thin=max(1, int(np.max(tau) // 2)))
+        m = ch[:, free.index(5)]
+        rows.append({"mean": float(m.mean()), "std": float(m.std()), "ul95": float(np.quantile(m, 0.95)),
+                     "rank": float((m < mtrue).mean()), "q": np.quantile(m, [0.025, 0.16, 0.5, 0.84, 0.975]).tolist(),
+                     "tau_max": float(np.max(tau)), "n_over_tau": float((args.nstep - args.nstep // 3) / np.max(tau)),
+                     "acc": float(np.mean(s.acceptance_fraction))})
+    d = {"n": len(rows), "sec_per_sim": round((time.time() - t0) / len(rows), 2),
+         "mean_of_mnu_mean": float(np.mean([q["mean"] for q in rows])), "median_sigma": float(np.median([q["std"] for q in rows])),
+         "median_ul95": float(np.median([q["ul95"] for q in rows])),
+         "median_n_over_tau": float(np.median([q["n_over_tau"] for q in rows])),
+         "min_n_over_tau": float(np.min([q["n_over_tau"] for q in rows]))}
+    if mtrue > 0:
+        qs = np.array([q["rank"] for q in rows])
+        d.update(cov68=float(np.mean((qs >= 0.16) & (qs <= 0.84))), cov95=float(np.mean((qs >= 0.025) & (qs <= 0.975))))
+    res[cosmo] = d
+    print(cosmo, json.dumps(d), flush=True)
+    np.savez(os.path.join(run, f"gauss_{args.emu}_{args.prior}{args.suffix}_{cosmo}.npz"), rows=json.dumps(rows))
+json.dump(res, open(os.path.join(run, f"gauss_{args.emu}_{args.prior}{args.suffix}.json"), "w"), indent=1)

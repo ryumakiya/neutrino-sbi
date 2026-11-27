@@ -35,6 +35,12 @@ ap.add_argument("--ncov", type=int, default=15000)
 ap.add_argument("--nwalk", type=int, default=32)
 ap.add_argument("--nstep", type=int, default=1500)
 ap.add_argument("--seed", type=int, default=0)
+ap.add_argument("--za-t-only", action="store_true",
+                help="for the ZA test sets only save the compressed summaries t (samples_<set>.npz) without sampling; "
+                     "sampling is then done with resample_nle.py")
+ap.add_argument("--n-nwlh", type=int, default=None,
+                help="learning-curve test: use only the first N of the shuffled nwLH sims (the 200 test sims stay the "
+                     "same; compressor/NLE get 40/60%% of the remaining N-200). Local sets are unchanged.")
 ap.add_argument("--tag", default=None)
 ap.add_argument("--add-local", type=int, default=0,
                 help="add the near-fiducial ZA sets (fiducial_ZA, Mnu_p/pp/ppp), realizations 0..N-1 x 3 axes, to "
@@ -49,7 +55,7 @@ torch.set_num_threads(2)
 stats = {"pk": ("pk",), "bk": ("bk",), "pkbk": ("pk", "bk")}[args.stats]
 tag = args.tag or (f"{args.stats}_{args.compressor}" + ("_wfixed" if args.fix_w else "")
                    + (f"_local{args.add_local}" if args.add_local else "") + ("_asinh" if args.transform == "asinh" else "")
-                   + ("_planck" if args.planck_prior else ""))
+                   + ("_planck" if args.planck_prior else "") + (f"_nw{args.n_nwlh}" if args.n_nwlh else ""))
 out = os.path.join(os.path.dirname(__file__), "..", "runs", "nle", tag); os.makedirs(out, exist_ok=True)
 lo, hi = np.array(NWLH_LOW), np.array(NWLH_HIGH)
 if args.mnu_min is not None:
@@ -81,6 +87,8 @@ rng = np.random.default_rng(args.seed)
 perm = rng.permutation(len(sims))
 n_te = min(args.ntest, len(sims) // 10)
 te, rest = perm[:n_te], perm[n_te:]
+if args.n_nwlh:
+    rest = rest[: args.n_nwlh - n_te]
 n_c = int(0.4 * len(rest))
 ctr, ntr = rest[:n_c], rest[n_c:]
 print(f"split: compressor {len(ctr)}, NLE {len(ntr)}, test {len(te)}", flush=True)
@@ -218,6 +226,9 @@ for cosmo, mtrue in TRUE_ZA.items():
     if len(Xs) == 0:
         print(cosmo, "not available yet", flush=True); continue
     tc = compress(Xs)
+    if args.za_t_only:
+        np.savez(os.path.join(out, f"samples_{cosmo}.npz"), t=tc, free=np.array(free))
+        print(cosmo, "saved t only", tc.shape, flush=True); continue
     smps = [sample(tc[j], 1000 + j) for j in range(len(tc))]
     np.savez(os.path.join(out, f"samples_{cosmo}.npz"), samples=np.array(smps), t=tc, free=np.array(free))
     rr = [summarize(sm, mtrue if mtrue > 0 else None) for sm in smps]
