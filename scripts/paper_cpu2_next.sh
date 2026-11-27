@@ -5,7 +5,7 @@
 cd "$(dirname "$0")/.."
 PY=/home/ryu/miniconda3/envs/neutrino-sbi/bin/python
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
-while kill -0 597287 2>/dev/null || pgrep -f "scripts/paper_retrain" >/dev/null; do sleep 60; done
+# (retraining finished at 03:40; (b) paused for a sampler check, so this starts directly)
 R="--prior B --nwalk 32 --moves stretch --nstep 6000 --ntest 100 --device cpu --suffix _stretch"
 $PY scripts/resample_nle.py pkbk_moped_wfixed_local300_asinh_planck $R >> logs/paper_stretch_moped.log 2>&1
 for N in 500 1000; do

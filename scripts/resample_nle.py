@@ -25,9 +25,13 @@ ap = argparse.ArgumentParser()
 ap.add_argument("tag"); ap.add_argument("--prior", default="A", choices=["A", "B", "none"])
 ap.add_argument("--nwalk", type=int, default=32); ap.add_argument("--nstep", type=int, default=3000)
 ap.add_argument("--ntest", type=int, default=100)
-ap.add_argument("--moves", default="stretch", choices=["stretch", "de", "gauss"],
+ap.add_argument("--moves", default="stretch", choices=["stretch", "de", "gauss", "mix"],
                 help="emcee moves; 'de' = DEMove 0.8 + DESnookerMove 0.2; 'gauss' = GaussianMove (plain Metropolis) with "
-                     "covariance from a DE pilot run x scale (tuned to 20-30%% acceptance)")
+                     "covariance from a DE pilot run x scale (tuned to 20-30%% acceptance); 'mix' = DEMove 0.4 + "
+                     "DESnookerMove 0.1 + StretchMove 0.5")
+ap.add_argument("--min-n-over-tau", type=float, default=0.0,
+                help="extend a chain (stretch/de/mix) until N/tau reaches this, up to --max-nstep (0 = fixed length)")
+ap.add_argument("--max-nstep", type=int, default=48000)
 ap.add_argument("--device", default=None)
 ap.add_argument("--sets", nargs="+", default=None)
 ap.add_argument("--suffix", default="")
@@ -118,16 +122,26 @@ for cosmo, mtrue in TRUE.items():
             s = emcee.EnsembleSampler(args.nwalk, len(free), lpf, vectorize=True, moves=emcee.moves.GaussianMove(C0 * scale))
             s.run_mcmc(start, args.nstep, progress=False)
         else:
-            mv = [(emcee.moves.DEMove(), 0.8), (emcee.moves.DESnookerMove(), 0.2)] if args.moves == "de" else None
+            mv = {"de": [(emcee.moves.DEMove(), 0.8), (emcee.moves.DESnookerMove(), 0.2)],
+                  "mix": [(emcee.moves.DEMove(), 0.4), (emcee.moves.DESnookerMove(), 0.1), (emcee.moves.StretchMove(), 0.5)]
+                  }.get(args.moves)
             s = emcee.EnsembleSampler(args.nwalk, len(free), lpf, vectorize=True, moves=mv)
             s.run_mcmc(p0, args.nstep, progress=False)
-        tau = s.get_autocorr_time(tol=0, discard=args.nstep // 3)
-        ch = s.get_chain(discard=args.nstep // 3, flat=True, thin=max(1, int(np.max(tau) // 2)))
+        n = args.nstep
+        tau = s.get_autocorr_time(tol=0, discard=n // 3)
+        while args.min_n_over_tau and (n - n // 3) / np.max(tau) < args.min_n_over_tau and n < args.max_nstep:
+            add = min(args.max_nstep - n, max(args.nstep // 2, int(1.6 * args.min_n_over_tau * np.max(tau)) - n))
+            s.run_mcmc(None, add, progress=False); n += add
+            tau = s.get_autocorr_time(tol=0, discard=n // 3)
+        ch = s.get_chain(discard=n // 3, flat=True, thin=max(1, int(np.max(tau) // 2)))
+        wlp = s.get_log_prob(discard=n // 3).mean(0)        # per-walker mean log posterior: stuck walkers stand out
+        lp_gap = float(np.median(wlp) - np.min(wlp))
         m = ch[:, free.index(5)]
         q = float((m < mtrue).mean())
         rows.append({"mean": float(m.mean()), "std": float(m.std()), "ul95": float(np.quantile(m, 0.95)), "rank": q,
                      "q": np.quantile(m, [0.025, 0.16, 0.5, 0.84, 0.975]).tolist(),
-                     "tau_max": float(np.max(tau)), "n_over_tau": float((args.nstep - args.nstep // 3) / np.max(tau)),
+                     "nstep": n, "lp_gap": lp_gap,
+                     "tau_max": float(np.max(tau)), "n_over_tau": float((n - n // 3) / np.max(tau)),
                      "acc": float(np.mean(s.acceptance_fraction))})
         all_s.append(ch)
     dt = time.time() - t0
@@ -135,7 +149,9 @@ for cosmo, mtrue in TRUE.items():
          "mean_of_mnu_mean": float(np.mean([r["mean"] for r in rows])), "median_sigma": float(np.median([r["std"] for r in rows])),
          "median_ul95": float(np.median([r["ul95"] for r in rows])),
          "median_n_over_tau": float(np.median([r["n_over_tau"] for r in rows])),
-         "min_n_over_tau": float(np.min([r["n_over_tau"] for r in rows]))}
+         "min_n_over_tau": float(np.min([r["n_over_tau"] for r in rows])),
+         "max_lp_gap": float(np.max([r.get("lp_gap", 0) for r in rows])),
+         "n_extended": int(sum(r.get("nstep", args.nstep) > args.nstep for r in rows))}
     if mtrue > 0:
         qs = np.array([r["rank"] for r in rows])
         d.update(cov68=float(np.mean((qs >= 0.16) & (qs <= 0.84))), cov95=float(np.mean((qs >= 0.025) & (qs <= 0.975))))

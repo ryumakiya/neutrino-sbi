@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/.."
 PY=/home/ryu/miniconda3/envs/neutrino-sbi/bin/python
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
-while pgrep -f paper_retrain.sh >/dev/null; do sleep 60; done
+# (retraining finished at 03:40; started directly)
 for ST in pkbk bk pk; do
   $PY scripts/gauss_like_resample.py ${ST}_mlp_wfixed_local300_asinh_planck --emu mlp --prior B --nwalk 32 --nstep 6000 --ntest 100 >> logs/paper_gauss_${ST}.log 2>&1
 done

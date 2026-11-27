@@ -1,7 +1,7 @@
 """Item (b): calibration of a trained NLE on the held-out nwLH test simulations, without Planck.
 
 For each of the 200 held-out nwLH simulations (te in summaries_nwlh.npz; disjoint from compressor and NLE training),
-sample the posterior with emcee stretch over all 7 parameters (w free, as in the nwLH data) under the nwLH box prior
+sample the posterior with emcee (mixed DE + stretch moves) over all 7 parameters (w free, as in the nwLH data) under the nwLH box prior
 (the distribution the test parameters were drawn from: Mnu in [0.01, 1]). Then:
   - SBC: per-parameter rank of the truth among posterior draws (rank histogram + KS test against uniform)
   - TARP (Lemos+2023): expected coverage probability vs credibility, via sbi.diagnostics.tarp (random references,
@@ -32,6 +32,9 @@ ap.add_argument("tag")
 ap.add_argument("--nwalk", type=int, default=32); ap.add_argument("--nstep", type=int, default=6000)
 ap.add_argument("--ntest", type=int, default=200); ap.add_argument("--ndraw", type=int, default=1000)
 ap.add_argument("--device", default=None); ap.add_argument("--suffix", default="")
+ap.add_argument("--moves", default="mix", choices=["mix", "stretch", "de"],
+                help="mix = DEMove 0.4 + DESnookerMove 0.1 + StretchMove 0.5 (default: plain stretch leaves walkers stuck "
+                     "when started uniformly in the 7D box)")
 ap.add_argument("--min-n-over-tau", type=float, default=50.0, help="extend a chain until N/tau reaches this ...")
 ap.add_argument("--max-nstep", type=int, default=48000, help="... or this many steps")
 args = ap.parse_args()
@@ -70,7 +73,9 @@ for j in range(len(te)):
     r = np.random.default_rng(7000 + j)
     lpf = make_logpost(T[j])
     p0 = lo + (hi - lo) * r.uniform(size=(args.nwalk, D))
-    s = emcee.EnsembleSampler(args.nwalk, D, lpf, vectorize=True)
+    mv = {"mix": [(emcee.moves.DEMove(), 0.4), (emcee.moves.DESnookerMove(), 0.1), (emcee.moves.StretchMove(), 0.5)],
+          "de": [(emcee.moves.DEMove(), 0.8), (emcee.moves.DESnookerMove(), 0.2)]}.get(args.moves)
+    s = emcee.EnsembleSampler(args.nwalk, D, lpf, vectorize=True, moves=mv)
     s.run_mcmc(p0, args.nstep, progress=False)
     n = args.nstep
     tau = s.get_autocorr_time(tol=0, discard=n // 3)
@@ -79,6 +84,7 @@ for j in range(len(te)):
         s.run_mcmc(None, add, progress=False); n += add
         tau = s.get_autocorr_time(tol=0, discard=n // 3)
     ch = s.get_chain(discard=n // 3, flat=True, thin=max(1, int(np.max(tau) // 2)))
+    wlp = s.get_log_prob(discard=n // 3).mean(0); lp_gap = float(np.median(wlp) - np.min(wlp))
     dr = ch[r.choice(len(ch), args.ndraw, replace=len(ch) < args.ndraw)]
     truth = TH[j]
     lp_d, lp_t = lpf(dr), lpf(truth)[0]
@@ -87,12 +93,12 @@ for j in range(len(te)):
     rows.append({"rank": (dr < truth).mean(0).tolist(), "hpd_joint": float((lp_d > lp_t).mean()),
                  "hpd_mnu": float((kde(m) > kde(truth[5])[0]).mean()),
                  "mnu_mean": float(m.mean()), "mnu_std": float(m.std()), "n_draw_indep": len(ch),
-                 "nstep": n, "tau_max": float(np.max(tau)), "n_over_tau": float((n - n // 3) / np.max(tau)),
+                 "nstep": n, "lp_gap": lp_gap, "tau_max": float(np.max(tau)), "n_over_tau": float((n - n // 3) / np.max(tau)),
                  "acc": float(np.mean(s.acceptance_fraction))})
     draws.append(dr)
     if (j + 1) % 10 == 0:
         print(f"{j+1}/{len(te)}  {(time.time()-t0)/(j+1):.0f} s/sim  N/tau min {min(x['n_over_tau'] for x in rows):.1f}"
-              f"  extended {sum(x['nstep'] > args.nstep for x in rows)}  max nstep {max(x['nstep'] for x in rows)}", flush=True)
+              f"  max lp gap {max(x['lp_gap'] for x in rows):.1f}  extended {sum(x['nstep'] > args.nstep for x in rows)}  max nstep {max(x['nstep'] for x in rows)}", flush=True)
 
 draws = np.array(draws)                                   # (ntest, ndraw, 7)
 R = np.array([x["rank"] for x in rows])
@@ -109,6 +115,7 @@ atc, ks_p = check_tarp(ecp, alpha)
 lv = np.linspace(0, 1, 21)
 hj, hm = np.array([x["hpd_joint"] for x in rows]), np.array([x["hpd_mnu"] for x in rows])
 res = {"tag": args.tag, "ntest": len(te), "nwalk": args.nwalk, "nstep": args.nstep, "ndraw": args.ndraw,
+       "moves": args.moves, "max_lp_gap": float(max(x["lp_gap"] for x in rows)),
        "n_extended": int(sum(x["nstep"] > args.nstep for x in rows)), "max_nstep_used": int(max(x["nstep"] for x in rows)),
        "sec_per_sim": round((time.time() - t0) / len(te), 1),
        "median_n_over_tau": float(np.median([x["n_over_tau"] for x in rows])),
