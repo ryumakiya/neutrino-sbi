@@ -463,3 +463,13 @@
   - DE の B のまとめ(68% coverage):0.1 eV で 0.92、0.2 eV で 0.82、0.4 eV で 0.77。
   - 学習用 P の x 軸は 2000/2000 本で完了。07:56 に、y 軸に入る前で止めた(logs/pk_pause.log)。
   - stretch の本番:P+B(GPU、07:20 開始)と B(CPU、07:38 開始)が実行中。resample_nle.py は 1 本ごとの進み具合を出力しないので、最初のセットが終わるまで実際の速度は分からない。最初のセットは、B が 10 時半前後、P+B が 13 時半前後に終わる見込み。
+- **11/28 01:10 ユーザーの承認(「残りの計算を回してよい。push も任せる」)を受けて、残りの本番を列に入れた**
+  - 状況(01:02):GPU は P+B の Mnu_ppp(22:27 開始、03:30 ごろ終了見込み)、CPU は P の Mnu_pp(22:42 開始)→ Mnu_ppp(04:45 ごろ終了見込み)。B は 4 セットとも 19:41 に完了。
+  - 07:25 に組み直した GPU の列は、親のシェルが無くなっていて、P+B のあとに P の fiducial_ZA が始まらない状態だった(P の Mnu_p は CPU の列で完了済み)。
+  - **P の fiducial_ZA**:scripts/paper_stretch_gpu_pfid.sh(P+B の pid 4176997 の終了を待って GPU で実行、接尾辞 _stretch_a、logs/paper_stretch_pk_a.log)。
+  - **項目 (a):設定 A(Planck 5×5、Mν は Planck の情報なし)と事前情報なし(箱型の事前分布のみ)で、一から stretch の MCMC**(32 ウォーカー × 6000 ステップ、各セット 100 本)
+    - resample_nle.py に `--prior none` を追加した(Planck のガウス項を付けない)。2 本・300 ステップの試運転で動作を確認した。
+    - GPU の列(scripts/paper_stretch_AN_gpu.sh):P の fiducial_ZA の後 → P+B の A → P+B の none
+    - CPU の列(scripts/paper_stretch_AN_cpu.sh):P の設定 B の後 → B の A → B の none → P の A → P の none
+    - 結果:runs/nle/<tag>/resample_{A,none}_stretch.json、ログは logs/paper_stretch_{A,none}_{pkbk,bk,pk}.log
+    - 見込み(1 本 P+B 約 180 秒、B・P 約 110 秒として、1 つの事前分布あたり 400 本):GPU 列は P+B の A が 11/29 の 3 時ごろ、none が 11/29 の 23 時ごろ。CPU 列は B の A が 11/28 の 17 時ごろ、none が 11/29 の 5 時ごろ、P の A が 17 時ごろ、none が 11/30 の 5 時ごろ。

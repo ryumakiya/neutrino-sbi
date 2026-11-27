@@ -6,6 +6,7 @@ Inputs: runs/nle/<tag>/nle_ensemble.pt and samples_<cosmo>.npz (compressed summa
 Prior variants:
   --prior A : box prior x Planck 5x5 Gaussian on (Om,Ob,h,ns,s8), centred on the fiducial (as trained run)
   --prior B : as A but the Planck 6x6 Gaussian incl. Planck's Mnu information, centred on the true Mnu
+  --prior none : box prior only (no Planck information)
 Usage: python resample_nle.py <tag> --prior A [--nwalk 32 --nstep 3000 --ntest 100]
 """
 import argparse
@@ -21,7 +22,7 @@ from neutrino_sbi.nle import NWLH_HIGH, NWLH_LOW, PARAM_NAMES, nwlh_prior
 from sbi.inference import likelihood_estimator_based_potential
 
 ap = argparse.ArgumentParser()
-ap.add_argument("tag"); ap.add_argument("--prior", default="A", choices=["A", "B"])
+ap.add_argument("tag"); ap.add_argument("--prior", default="A", choices=["A", "B", "none"])
 ap.add_argument("--nwalk", type=int, default=32); ap.add_argument("--nstep", type=int, default=3000)
 ap.add_argument("--ntest", type=int, default=100)
 ap.add_argument("--moves", default="stretch", choices=["stretch", "de", "gauss"],
@@ -66,7 +67,9 @@ def summaries(cosmo):
 def make_logpost(x_obs, mnu_true):
     pots = [likelihood_estimator_based_potential(e, prior, torch.as_tensor(x_obs, dtype=torch.float32, device=dev)[None],
                                                  enable_transform=False)[0] for e in ests]
-    if args.prior == "A":
+    if args.prior == "none":
+        idx, prec, mu = [], np.zeros((0, 0)), np.zeros(0)
+    elif args.prior == "A":
         idx, prec, mu = list(range(5)), np.linalg.inv(pl["cov"]), FID[:5]
     else:
         idx, prec = list(range(6)), np.linalg.inv(pl["cov6"]); mu = FID[:6].copy(); mu[5] = mnu_true
@@ -79,8 +82,9 @@ def make_logpost(x_obs, mnu_true):
             with torch.no_grad():
                 ll = torch.stack([pot(th) for pot in pots])
             lp[inside] = (torch.logsumexp(ll, 0) - np.log(len(pots))).cpu().numpy()
-            dl = full[inside][:, idx] - mu
-            lp[inside] += -0.5 * np.einsum("ni,ij,nj->n", dl, prec, dl)
+            if idx:
+                dl = full[inside][:, idx] - mu
+                lp[inside] += -0.5 * np.einsum("ni,ij,nj->n", dl, prec, dl)
         return lp
     return logpost
 
