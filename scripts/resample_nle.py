@@ -32,6 +32,9 @@ ap.add_argument("--moves", default="stretch", choices=["stretch", "de", "gauss",
 ap.add_argument("--min-n-over-tau", type=float, default=0.0,
                 help="extend a chain (stretch/de/mix) until N/tau reaches this, up to --max-nstep (0 = fixed length)")
 ap.add_argument("--max-nstep", type=int, default=48000)
+ap.add_argument("--save-chain", type=int, default=0,
+                help="if > 0, also save the post-burn-in Mnu chain of every walker, thinned by this factor, to "
+                     "chains_<prior><suffix>_<set>.npz (array [test, step, walker], float32)")
 ap.add_argument("--device", default=None)
 ap.add_argument("--sets", nargs="+", default=None)
 ap.add_argument("--suffix", default="")
@@ -99,7 +102,7 @@ for cosmo, mtrue in TRUE.items():
         continue
     f = os.path.join(run, f"samples_{cosmo}.npz")
     T = np.load(f)["t"][: args.ntest] if os.path.exists(f) else summaries(cosmo)
-    t0 = time.time(); rows, all_s = [], []
+    t0 = time.time(); rows, all_s, chains = [], [], []
     for j, x in enumerate(T):
         r = np.random.default_rng(5000 + j)
         p0 = np.array([FID[free]]) + 1e-3 * (hi[free] - lo[free]) * r.standard_normal((args.nwalk, len(free)))
@@ -134,6 +137,8 @@ for cosmo, mtrue in TRUE.items():
             s.run_mcmc(None, add, progress=False); n += add
             tau = s.get_autocorr_time(tol=0, discard=n // 3)
         ch = s.get_chain(discard=n // 3, flat=True, thin=max(1, int(np.max(tau) // 2)))
+        if args.save_chain:
+            chains.append(s.get_chain(discard=n // 3, thin=args.save_chain)[:, :, free.index(5)].astype(np.float32))
         wlp = s.get_log_prob(discard=n // 3).mean(0)        # per-walker mean log posterior: stuck walkers stand out
         lp_gap = float(np.median(wlp) - np.min(wlp))
         m = ch[:, free.index(5)]
@@ -158,4 +163,7 @@ for cosmo, mtrue in TRUE.items():
     res[cosmo] = d
     print(cosmo, json.dumps(d), flush=True)
     np.savez(os.path.join(run, f"resampled_{args.prior}{args.suffix}_{cosmo}.npz"), rows=json.dumps(rows))
+    if args.save_chain:
+        np.savez(os.path.join(run, f"chains_{args.prior}{args.suffix}_{cosmo}.npz"), mnu=np.array(chains),
+                 thin=args.save_chain, nwalk=args.nwalk)
 json.dump(res, open(os.path.join(run, f"resample_{args.prior}{args.suffix}.json"), "w"), indent=1)
