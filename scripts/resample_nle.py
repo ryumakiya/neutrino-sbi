@@ -32,6 +32,9 @@ ap.add_argument("--moves", default="stretch", choices=["stretch", "de", "gauss",
 ap.add_argument("--min-n-over-tau", type=float, default=0.0,
                 help="extend a chain (stretch/de/mix) until N/tau reaches this, up to --max-nstep (0 = fixed length)")
 ap.add_argument("--max-nstep", type=int, default=48000)
+ap.add_argument("--save-flat", action="store_true",
+                help="also save each test's thinned, post-burn-in flat chain of all free parameters to "
+                     "flat_<prior><suffix>_<set>.npz (keys s0, s1, ...; columns = free parameters)")
 ap.add_argument("--save-chain", type=int, default=0,
                 help="if > 0, also save the post-burn-in Mnu chain of every walker, thinned by this factor, to "
                      "chains_<prior><suffix>_<set>.npz (array [test, step, walker], float32)")
@@ -163,6 +166,9 @@ for cosmo, mtrue in TRUE.items():
     res[cosmo] = d
     print(cosmo, json.dumps(d), flush=True)
     np.savez(os.path.join(run, f"resampled_{args.prior}{args.suffix}_{cosmo}.npz"), rows=json.dumps(rows))
+    if args.save_flat:
+        np.savez(os.path.join(run, f"flat_{args.prior}{args.suffix}_{cosmo}.npz"), free=np.array(free),
+                 **{f"s{k}": c.astype(np.float32) for k, c in enumerate(all_s)})
     if args.save_chain:
         np.savez(os.path.join(run, f"chains_{args.prior}{args.suffix}_{cosmo}.npz"), mnu=np.array(chains),
                  thin=args.save_chain, nwalk=args.nwalk)
