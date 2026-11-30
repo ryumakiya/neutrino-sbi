@@ -73,8 +73,8 @@ marginalised, and six cosmological parameters. Columns: no prior and the setup-B
 - 注意点:縦軸は対数。事前分布なしの 8 パラメータでは、圧縮型の推定が 1 eV を超えるほど大きく、ばらつきも大きい。
 
 **figB1_samplers** — Long-chain comparison of samplers for two test realizations (P+B, setup B, true $M_\nu$ = 0.1 eV):
-Metropolis (Gaussian proposal tuned to 27% acceptance), emcee stretch and emcee differential-evolution moves, all with
+Metropolis (Gaussian proposal tuned to ~27% acceptance), emcee stretch and emcee differential-evolution moves, all with
 $N/\tau > 500$. Left: marginal $M_\nu$ posterior. Right: the lower tail near the $M_\nu = 0$ edge; bars mark the 2.5%
-point with its Monte Carlo error from 10 consecutive blocks of the chain. DE places the 2.5% point systematically
-higher, i.e. it truncates the lower tail.
-- 注意点:サンプルを保存する形で回し直している(scripts/long_chain_samples.sh、優先度は低い)。それが終わるまで、図は分位点の表示(最初の長い鎖の結果)で、モンテカルロ誤差はない。回し直しが終わったら make_all.sh で作り直すと、自動で分布の形と誤差つきの表示に切り替わる。キャプションの最後の一文は、誤差を見てから確かめる。
+point with its Monte Carlo error from 10 consecutive blocks of the chain. DE gives a 3–4% smaller posterior width; the
+difference sits mainly in the upper tail (97.5% point), while its 2.5% point agrees with Metropolis within the errors.
+- 注意点:最初の長い鎖では「DE は下側の裾を取りこぼす」と見えたが、サンプルを保存して回し直すと、差は主に上側の裾だった(下側の 2.5% 点は DE とメトロポリスが誤差の範囲で一致)。メトロポリスの 2.5% 点は 1 回目(0.0098)と 2 回目(0.0112)で、ブロック法の誤差(0.0004)より大きく違うので、ブロック法の誤差は過小かもしれない。
