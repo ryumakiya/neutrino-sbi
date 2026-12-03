@@ -32,6 +32,11 @@ ap.add_argument("--moves", default="stretch", choices=["stretch", "de", "gauss",
 ap.add_argument("--min-n-over-tau", type=float, default=0.0,
                 help="extend a chain (stretch/de/mix) until N/tau reaches this, up to --max-nstep (0 = fixed length)")
 ap.add_argument("--max-nstep", type=int, default=48000)
+ap.add_argument("--n-ens", type=int, default=0, help="use only the first k ensemble members (0 = all)")
+ap.add_argument("--shift-prior", action="store_true",
+                help="realistic prior centre: for each test, shift the Planck Gaussian prior mean away from the truth by a "
+                     "random draw from the same Planck covariance (seed 9000 + test index), as a real Planck measurement "
+                     "would be; the truth used for coverage is unchanged")
 ap.add_argument("--save-flat", action="store_true",
                 help="also save each test's thinned, post-burn-in flat chain of all free parameters to "
                      "flat_<prior><suffix>_<set>.npz (keys s0, s1, ...; columns = free parameters)")
@@ -49,6 +54,8 @@ dev = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
 E = torch.load(os.path.join(run, "nle_ensemble.pt"), weights_only=False)
 rargs = E["args"]
 ests = [e.to(dev).eval() for e in E["estimators"]]
+if args.n_ens:
+    ests = ests[: args.n_ens]
 lo, hi = np.array(NWLH_LOW), np.array(NWLH_HIGH)
 if rargs.get("mnu_min") is not None:
     lo[5] = rargs["mnu_min"]
@@ -74,7 +81,7 @@ def summaries(cosmo):
         return net(torch.as_tensor((X - C["feat_mu"]) / C["feat_sd"], dtype=torch.float32)).numpy()
 
 
-def make_logpost(x_obs, mnu_true):
+def make_logpost(x_obs, mnu_true, j=0):
     pots = [likelihood_estimator_based_potential(e, prior, torch.as_tensor(x_obs, dtype=torch.float32, device=dev)[None],
                                                  enable_transform=False)[0] for e in ests]
     if args.prior == "none":
@@ -83,6 +90,8 @@ def make_logpost(x_obs, mnu_true):
         idx, prec, mu = list(range(5)), np.linalg.inv(pl["cov"]), FID[:5]
     else:
         idx, prec = list(range(6)), np.linalg.inv(pl["cov6"]); mu = FID[:6].copy(); mu[5] = mnu_true
+    if args.shift_prior and idx:
+        mu = mu + np.random.default_rng(9000 + j).multivariate_normal(np.zeros(len(idx)), np.linalg.inv(prec))
     def logpost(p):
         full = np.tile(FID, (len(p), 1)); full[:, free] = p
         inside = np.all((full >= lo) & (full <= hi), axis=1)
@@ -110,7 +119,7 @@ for cosmo, mtrue in TRUE.items():
         r = np.random.default_rng(5000 + j)
         p0 = np.array([FID[free]]) + 1e-3 * (hi[free] - lo[free]) * r.standard_normal((args.nwalk, len(free)))
         p0[:, free.index(5)] = np.abs(p0[:, free.index(5)]) + 0.05
-        lpf = make_logpost(x, mtrue)
+        lpf = make_logpost(x, mtrue, j)
         if args.moves == "gauss":
             pil = emcee.EnsembleSampler(64, len(free), lpf, vectorize=True,
                                         moves=[(emcee.moves.DEMove(), 0.8), (emcee.moves.DESnookerMove(), 0.2)])

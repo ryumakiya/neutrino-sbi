@@ -36,6 +36,9 @@ ap.add_argument("--ncov", type=int, default=15000)
 ap.add_argument("--nwalk", type=int, default=32)
 ap.add_argument("--nstep", type=int, default=1500)
 ap.add_argument("--seed", type=int, default=0)
+ap.add_argument("--val-by-real", action="store_true",
+                help="choose the compressor's 1/8 validation split by realization (the 3 line-of-sight axes of a local-set "
+                     "realization stay together) instead of by data row")
 ap.add_argument("--za-t-only", action="store_true",
                 help="for the ZA test sets only save the compressed summaries t (samples_<set>.npz) without sampling; "
                      "sampling is then done with resample_nle.py")
@@ -56,7 +59,7 @@ torch.set_num_threads(2)
 stats = {"pk": ("pk",), "bk": ("bk",), "pkbk": ("pk", "bk")}[args.stats]
 tag = args.tag or (f"{args.stats}_{args.compressor}" + ("_wfixed" if args.fix_w else "")
                    + (f"_local{args.add_local}" if args.add_local else "") + ("_asinh" if args.transform == "asinh" else "")
-                   + ("_planck" if args.planck_prior else "") + (f"_nw{args.n_nwlh}" if args.n_nwlh else ""))
+                   + ("_planck" if args.planck_prior else "") + (f"_nw{args.n_nwlh}" if args.n_nwlh else "") + ("_valreal" if args.val_by_real else ""))
 out = os.path.join(os.path.dirname(__file__), "..", "runs", "nle", tag); os.makedirs(out, exist_ok=True)
 lo, hi = np.array(NWLH_LOW), np.array(NWLH_HIGH)
 if args.mnu_min is not None:
@@ -111,6 +114,14 @@ else:
     z = lambda x: (np.atleast_2d(x) - feat_mu) / feat_sd
     y = lambda t: (t - lo) / (hi - lo) * 2 - 1
     pv = np.random.default_rng(1).permutation(len(X_c)); nv = max(len(X_c) // 8, 20)
+    if args.val_by_real:
+        grp = [np.arange(len(ctr))]
+        for k, v in enumerate(local.values()):
+            grp.append(1_000_000 * (k + 1) + np.arange(half) // 3)
+        grp = np.concatenate(grp) if local else np.arange(len(ctr))
+        ug = np.random.default_rng(1).permutation(np.unique(grp)); vg = set(ug[: max(len(ug) // 8, 20)].tolist())
+        isv = np.array([g in vg for g in grp])
+        pv = np.r_[np.where(isv)[0], np.where(~isv)[0]]; nv = int(isv.sum())
     cdev = "cuda" if torch.cuda.is_available() else "cpu"
     if args.compressor == "mlp":
         net, _ = train_compressor(z(X_c[pv[nv:]]), y(th_c[pv[nv:]]), z(X_c[pv[:nv]]), y(th_c[pv[:nv]]), device=cdev)
