@@ -13,3 +13,4 @@ $PY fig07_nle_vs_gauss.py gauss_fid
 $PY fig08_compressors.py
 $PY figA1_fisher_noise.py
 $PY figB1_samplers.py
+$PY fig06_prior.py
