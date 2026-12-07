@@ -28,11 +28,18 @@ from neutrino_sbi.nle import NWLH_HIGH, NWLH_LOW, PARAM_NAMES
 
 ap = argparse.ArgumentParser()
 ap.add_argument("tag"); ap.add_argument("--emu", default="mlp", choices=["quad", "mlp"])
-ap.add_argument("--prior", default="B", choices=["A", "B", "none"])
+ap.add_argument("--prior", default="B", choices=["A", "B", "none", "B4"])
+ap.add_argument("--shift-prior", action="store_true", help="as in resample_nle.py: shift the Planck prior mean by a draw from the same covariance (seed 9000 + test index)")
 ap.add_argument("--nwalk", type=int, default=32); ap.add_argument("--nstep", type=int, default=6000)
 ap.add_argument("--ntest", type=int, default=100); ap.add_argument("--ncov", type=int, default=15000)
 ap.add_argument("--sets", nargs="+", default=None); ap.add_argument("--suffix", default="")
 ap.add_argument("--diag", action="store_true")
+ap.add_argument("--moves", default="stretch", choices=["stretch", "mix"],
+                help="mix = DEMove 0.4 + DESnookerMove 0.1 + StretchMove 0.5 (as in sbc_tarp_nle.py / resample_nle.py)")
+ap.add_argument("--save-flat", action="store_true",
+                help="also save each test's thinned, post-burn-in flat chain of all free parameters to "
+                     "gauss_<emu><cov>_<prior><suffix>_<set>_flat.npz (keys s0, s1, ...; columns = free parameters)")
+ap.add_argument("--out-dir", default=None, help="write outputs here instead of runs/nle/<tag> (created if missing)")
 ap.add_argument("--cov", default="fid", choices=["fid", "za", "interp"],
                 help="fid: constant C from the fiducial (2LPT) sims; za: constant C from fiducial_ZA realizations "
                      "400-499 x 3 axes (ZA ICs, unused in training and testing); interp: C(Mnu) linearly interpolated "
@@ -53,6 +60,8 @@ if rargs.get("mnu_min") is not None:
 FID = np.array([0.3175, 0.049, 0.6711, 0.9624, 0.834, 0.0, -1.0])
 free = [k for k in range(7) if not (rargs.get("fix_w") and PARAM_NAMES[k] == "w")]
 pl = np.load(os.path.join(root, args.planck))
+out = args.out_dir or run
+os.makedirs(out, exist_ok=True)
 TRUE = {"fiducial_ZA": 0.0, "Mnu_p": 0.1, "Mnu_pp": 0.2, "Mnu_ppp": 0.4}
 
 C = torch.load(os.path.join(run, "compressor.pt"), weights_only=False)
@@ -147,13 +156,17 @@ if args.diag:
     raise SystemExit
 
 
-def make_logpost(x_obs, mnu_true):
+def make_logpost(x_obs, mnu_true, j=0):
     if args.prior == "none":
         idx, pp, pm = [], None, None
     elif args.prior == "A":
         idx, pp, pm = list(range(5)), np.linalg.inv(pl["cov"]), FID[:5]
+    elif args.prior == "B4":          # Planck on (Om, Ob, h, ns) only; s8, Mnu box only
+        idx, pp, pm = list(range(4)), np.linalg.inv(pl["cov6"][:4, :4]), FID[:4].copy()
     else:
         idx, pp = list(range(6)), np.linalg.inv(pl["cov6"]); pm = FID[:6].copy(); pm[5] = mnu_true
+    if args.shift_prior and idx:      # identical expression and seed to resample_nle.py
+        pm = pm + np.random.default_rng(9000 + j).multivariate_normal(np.zeros(len(idx)), np.linalg.inv(pp))
     def logpost(p):
         full = np.tile(FID, (len(p), 1)); full[:, free] = p
         inside = np.all((full >= lo) & (full <= hi), axis=1)
@@ -169,6 +182,7 @@ def make_logpost(x_obs, mnu_true):
                 dl = full[inside][:, idx] - pm
                 lp[inside] += -0.5 * np.einsum("ni,ij,nj->n", dl, pp, dl)
         return lp
+    logpost.prior_mu = None if pm is None else np.asarray(pm).tolist()
     return logpost
 
 
@@ -180,12 +194,15 @@ for cosmo, mtrue in TRUE.items():
         continue
     f = os.path.join(run, f"samples_{cosmo}.npz")
     T = np.load(f)["t"][: args.ntest] if os.path.exists(f) else compress(cosmo, range(rargs["add_local"], rargs["add_local"] + args.ntest))
-    t0 = time.time(); rows = []
+    t0 = time.time(); rows, all_s = [], []
     for j, x in enumerate(T):
         r = np.random.default_rng(5000 + j)
         p0 = np.array([FID[free]]) + 1e-3 * (hi[free] - lo[free]) * r.standard_normal((args.nwalk, len(free)))
         p0[:, free.index(5)] = np.abs(p0[:, free.index(5)]) + 0.05
-        s = emcee.EnsembleSampler(args.nwalk, len(free), make_logpost(x, mtrue), vectorize=True)
+        mv = [(emcee.moves.DEMove(), 0.4), (emcee.moves.DESnookerMove(), 0.1), (emcee.moves.StretchMove(), 0.5)] \
+            if args.moves == "mix" else None
+        lpf = make_logpost(x, mtrue, j)
+        s = emcee.EnsembleSampler(args.nwalk, len(free), lpf, vectorize=True, moves=mv)
         s.run_mcmc(p0, args.nstep, progress=False)
         n = args.nstep
         tau = s.get_autocorr_time(tol=0, discard=n // 3)
@@ -194,11 +211,12 @@ for cosmo, mtrue in TRUE.items():
             s.run_mcmc(None, add, progress=False); n += add
             tau = s.get_autocorr_time(tol=0, discard=n // 3)
         ch = s.get_chain(discard=n // 3, flat=True, thin=max(1, int(np.max(tau) // 2)))
+        all_s.append(ch)
         m = ch[:, free.index(5)]
         rows.append({"mean": float(m.mean()), "std": float(m.std()), "ul95": float(np.quantile(m, 0.95)),
                      "rank": float((m < mtrue).mean()), "q": np.quantile(m, [0.025, 0.16, 0.5, 0.84, 0.975]).tolist(),
                      "nstep": n, "tau_max": float(np.max(tau)), "n_over_tau": float((n - n // 3) / np.max(tau)),
-                     "acc": float(np.mean(s.acceptance_fraction))})
+                     "acc": float(np.mean(s.acceptance_fraction)), "prior_mu": lpf.prior_mu})
     d = {"n": len(rows), "sec_per_sim": round((time.time() - t0) / len(rows), 2),
          "mean_of_mnu_mean": float(np.mean([q["mean"] for q in rows])), "median_sigma": float(np.median([q["std"] for q in rows])),
          "median_ul95": float(np.median([q["ul95"] for q in rows])),
@@ -209,5 +227,8 @@ for cosmo, mtrue in TRUE.items():
         d.update(cov68=float(np.mean((qs >= 0.16) & (qs <= 0.84))), cov95=float(np.mean((qs >= 0.025) & (qs <= 0.975))))
     res[cosmo] = d
     print(cosmo, json.dumps(d), flush=True)
-    np.savez(os.path.join(run, f"gauss_{args.emu}{cs}_{args.prior}{args.suffix}_{cosmo}.npz"), rows=json.dumps(rows))
-json.dump(res, open(os.path.join(run, f"gauss_{args.emu}{cs}_{args.prior}{args.suffix}.json"), "w"), indent=1)
+    np.savez(os.path.join(out, f"gauss_{args.emu}{cs}_{args.prior}{args.suffix}_{cosmo}.npz"), rows=json.dumps(rows))
+    if args.save_flat:
+        np.savez(os.path.join(out, f"gauss_{args.emu}{cs}_{args.prior}{args.suffix}_{cosmo}_flat.npz"), free=np.array(free),
+                 **{f"s{k}": c.astype(np.float32) for k, c in enumerate(all_s)})
+json.dump(res, open(os.path.join(out, f"gauss_{args.emu}{cs}_{args.prior}{args.suffix}.json"), "w"), indent=1)

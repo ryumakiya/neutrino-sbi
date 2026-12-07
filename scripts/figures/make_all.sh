@@ -14,3 +14,4 @@ $PY fig08_compressors.py
 $PY figA1_fisher_noise.py
 $PY figB1_samplers.py
 $PY fig06_prior.py
+$PY fig_corner.py          # needs runs/corner/ (scripts/corner_runs.sh, corner_runs2.sh)

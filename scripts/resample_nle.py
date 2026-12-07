@@ -7,6 +7,8 @@ Prior variants:
   --prior A : box prior x Planck 5x5 Gaussian on (Om,Ob,h,ns,s8), centred on the fiducial (as trained run)
   --prior B : as A but the Planck 6x6 Gaussian incl. Planck's Mnu information, centred on the true Mnu
   --prior none : box prior only (no Planck information)
+  --prior B4 : Planck 6x6 Gaussian marginalised to (Om,Ob,h,ns) (rows/columns of cov6), centred on the truth; s8 and Mnu
+               only the box prior (amplitude information not taken from the CMB)
 Usage: python resample_nle.py <tag> --prior A [--nwalk 32 --nstep 3000 --ntest 100]
 """
 import argparse
@@ -22,7 +24,7 @@ from neutrino_sbi.nle import NWLH_HIGH, NWLH_LOW, PARAM_NAMES, nwlh_prior
 from sbi.inference import likelihood_estimator_based_potential
 
 ap = argparse.ArgumentParser()
-ap.add_argument("tag"); ap.add_argument("--prior", default="A", choices=["A", "B", "none"])
+ap.add_argument("tag"); ap.add_argument("--prior", default="A", choices=["A", "B", "none", "B4"])
 ap.add_argument("--nwalk", type=int, default=32); ap.add_argument("--nstep", type=int, default=3000)
 ap.add_argument("--ntest", type=int, default=100)
 ap.add_argument("--moves", default="stretch", choices=["stretch", "de", "gauss", "mix"],
@@ -46,10 +48,13 @@ ap.add_argument("--save-chain", type=int, default=0,
 ap.add_argument("--device", default=None)
 ap.add_argument("--sets", nargs="+", default=None)
 ap.add_argument("--suffix", default="")
+ap.add_argument("--out-dir", default=None, help="write outputs here instead of runs/nle/<tag> (created if missing)")
 ap.add_argument("--planck", default="data/planck2018_base_mnu_plikHM_TTTEEE_lowl_lowE_lensing.npz")
 args = ap.parse_args()
 root = os.path.join(os.path.dirname(__file__), "..")
 run = os.path.join(root, "runs", "nle", args.tag)
+out = args.out_dir or run
+os.makedirs(out, exist_ok=True)
 dev = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
 E = torch.load(os.path.join(run, "nle_ensemble.pt"), weights_only=False)
 rargs = E["args"]
@@ -88,6 +93,8 @@ def make_logpost(x_obs, mnu_true, j=0):
         idx, prec, mu = [], np.zeros((0, 0)), np.zeros(0)
     elif args.prior == "A":
         idx, prec, mu = list(range(5)), np.linalg.inv(pl["cov"]), FID[:5]
+    elif args.prior == "B4":
+        idx, prec, mu = list(range(4)), np.linalg.inv(pl["cov6"][:4, :4]), FID[:4].copy()
     else:
         idx, prec = list(range(6)), np.linalg.inv(pl["cov6"]); mu = FID[:6].copy(); mu[5] = mnu_true
     if args.shift_prior and idx:
@@ -105,6 +112,7 @@ def make_logpost(x_obs, mnu_true, j=0):
                 dl = full[inside][:, idx] - mu
                 lp[inside] += -0.5 * np.einsum("ni,ij,nj->n", dl, prec, dl)
         return lp
+    logpost.prior_mu = np.asarray(mu).tolist()
     return logpost
 
 
@@ -159,7 +167,7 @@ for cosmo, mtrue in TRUE.items():
                      "q": np.quantile(m, [0.025, 0.16, 0.5, 0.84, 0.975]).tolist(),
                      "nstep": n, "lp_gap": lp_gap,
                      "tau_max": float(np.max(tau)), "n_over_tau": float((n - n // 3) / np.max(tau)),
-                     "acc": float(np.mean(s.acceptance_fraction))})
+                     "acc": float(np.mean(s.acceptance_fraction)), "prior_mu": lpf.prior_mu})
         all_s.append(ch)
     dt = time.time() - t0
     d = {"n": len(rows), "sec_per_sim": round(dt / len(rows), 2),
@@ -174,11 +182,11 @@ for cosmo, mtrue in TRUE.items():
         d.update(cov68=float(np.mean((qs >= 0.16) & (qs <= 0.84))), cov95=float(np.mean((qs >= 0.025) & (qs <= 0.975))))
     res[cosmo] = d
     print(cosmo, json.dumps(d), flush=True)
-    np.savez(os.path.join(run, f"resampled_{args.prior}{args.suffix}_{cosmo}.npz"), rows=json.dumps(rows))
+    np.savez(os.path.join(out, f"resampled_{args.prior}{args.suffix}_{cosmo}.npz"), rows=json.dumps(rows))
     if args.save_flat:
-        np.savez(os.path.join(run, f"flat_{args.prior}{args.suffix}_{cosmo}.npz"), free=np.array(free),
+        np.savez(os.path.join(out, f"flat_{args.prior}{args.suffix}_{cosmo}.npz"), free=np.array(free),
                  **{f"s{k}": c.astype(np.float32) for k, c in enumerate(all_s)})
     if args.save_chain:
-        np.savez(os.path.join(run, f"chains_{args.prior}{args.suffix}_{cosmo}.npz"), mnu=np.array(chains),
+        np.savez(os.path.join(out, f"chains_{args.prior}{args.suffix}_{cosmo}.npz"), mnu=np.array(chains),
                  thin=args.save_chain, nwalk=args.nwalk)
-json.dump(res, open(os.path.join(run, f"resample_{args.prior}{args.suffix}.json"), "w"), indent=1)
+json.dump(res, open(os.path.join(out, f"resample_{args.prior}{args.suffix}.json"), "w"), indent=1)

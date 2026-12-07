@@ -78,3 +78,17 @@ $N/\tau > 500$. Left: marginal $M_\nu$ posterior. Right: the lower tail near the
 point with its Monte Carlo error from 10 consecutive blocks of the chain. DE gives a 3–4% smaller posterior width; the
 difference sits mainly in the upper tail (97.5% point), while its 2.5% point agrees with Metropolis within the errors.
 - 注意点:最初の長い鎖では「DE は下側の裾を取りこぼす」と見えたが、サンプルを保存して回し直すと、差は主に上側の裾だった(下側の 2.5% 点は DE とメトロポリスが誤差の範囲で一致)。メトロポリスの 2.5% 点は 1 回目(0.0098)と 2 回目(0.0112)で、ブロック法の誤差(0.0004)より大きく違うので、ブロック法の誤差は過小かもしれない。
+
+### Corner plots (fig_corner.py)
+
+Full 6-parameter posteriors (Ωm, Ωb, h, ns, σ8, Mν; w = −1) of one test realization (300, z axis) from the NLE and from
+the Gaussian likelihood on the same compressed summaries, with constant (fiducial 2LPT) covariance and with the
+Mν-interpolated covariance; 68% and 95% contours; grey lines = truth.
+Main: `corner_pkbk_Mnu_ppp_Bshift_r300` — P+B, true Mν = 0.4 eV, Planck 6-parameter prior (incl. Mν) with its mean
+shifted from the truth by a draw from the Planck covariance (same draw for all three likelihoods; "+").
+Supporting: `corner_pkbk_Mnu_ppp_B4_r300` — Planck prior only on Ωm, Ωb, h, ns (centred on the truth); σ8 and Mν flat
+in the training box (Mν ∈ [0, 1] eV). B-only versions: `corner_bk_*`. All cases (0.1 / 0.4 eV, realizations 300–302,
+also the reference priors B centred, A, none) in figures/corner/ (not in git; regenerate). Table: corner_summary.csv
+(posterior mean / std per likelihood, width ratio Gaussian/NLE, mean difference / σ_NLE).
+Caveat: the interpolated covariance depends on Mν only (clamped to [0, 0.4] eV); with σ8 free (B4 / no prior) the
+covariance dependence on the other parameters is not included.
