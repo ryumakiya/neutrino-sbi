@@ -4,10 +4,10 @@ Inputs (read only; produced by the commits that ran them, see docs/worklog.md 11
   runs/nle/<tag>/resampled_B_stretch*_<set>.npz      NLE, emcee stretch 32x6000, 100 realizations (300-399, z axis)
   runs/nle/<tag>/gauss_mlp{,_covza,_covinterp}_B_<set>.npz   Gaussian likelihood on the same summaries t
   runs/fisher_cw_planckB.json                        Fisher with the setup-B Planck prior, 6 cosmological parameters,
-                                                     standard estimator with all 500 derivative sims ("std500") and
-                                                     the Coulton & Wandelt combined estimator ("comb", median of 20 splits)
+                                                     Coulton & Wandelt combined estimator ("comb", median of 20 splits);
+                                                     the standard estimator is not drawn (user decision 12/07)
 Draws: NLE per-realization posterior std of Mnu as box plots (box 25-75%, whiskers 5-95%, line = median);
-Gaussian variants as median with 16-84% bars; Fisher as horizontal lines.
+Gaussian variants as median with 16-84% bars; the combined-estimator Fisher as a horizontal line.
 Numbers: figures/fig03_sigma_mnu.csv (median and 16/84% of sigma(Mnu) for every series and set; Fisher values).
 """
 import matplotlib.pyplot as plt
@@ -34,11 +34,9 @@ for ax, (st, name) in zip(axs, S.STATS):
             else:
                 ax.errorbar(x, q50, yerr=[[q50 - q16], [q84 - q50]], fmt=mk, color=colr, mfc="white" if k == 2 else colr,
                             ms=4, lw=1, capsize=0, label=lab if i == 0 else None)
-    for est, ls in [("std500", "--"), ("comb", ":")]:
-        v = S.fisher(S.FISHER_PROBE[st], est)[1]
-        ax.axhline(v, color=S.INK2, ls=ls, lw=1, label={"std500": "Fisher, standard (500 sims)",
-                                                       "comb": "Fisher, combined estimator"}[est])
-        tab.append([name, "fisher_" + est, "", "", v, "", ""])
+    v = S.fisher(S.FISHER_PROBE[st], "comb")[1]
+    ax.axhline(v, color=S.INK2, ls="--", lw=1, label="Fisher, combined estimator (noise-robust)")
+    tab.append([name, "fisher_comb", "", "", v, "", ""])
     ax.set_xticks(range(4)); ax.set_xticklabels([f"{m:g}" for _, m in S.SETS])
     ax.set_xlabel(r"true $M_\nu$ [eV]"); ax.set_title(name)
 axs[0].set_ylabel(r"$\sigma(M_\nu)$ [eV]  (setup B)")

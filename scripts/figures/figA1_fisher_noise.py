@@ -1,4 +1,5 @@
-"""Fig. A1 -- noise in the Fisher forecast of sigma(Mnu) from the finite number of derivative simulations.
+"""Fig. A1 -- Fisher forecast of sigma(Mnu) with the noise-robust combined estimator (Coulton & Wandelt 2023).
+Only the combined estimator is drawn (user decision 12/07); the other estimators stay in the input json files.
 
 Inputs: runs/fisher_cw_noprior.json and runs/fisher_cw_planckB.json, written by scripts/fisher_cw.py (Coulton &
 Wandelt 2023 estimators from the public Quijote P0,P2 / B0 statistics, kmax = 0.5 h/Mpc):
@@ -20,8 +21,7 @@ import numpy as np
 import style as S
 
 PROBES = [("P0+P2", "P"), ("B0", "B"), ("P0+P2+B0", "P+B")]
-EST = [("std500", "standard, 500", S.INK2, "x"), ("std_beta", "standard, 250 (half)", S.BLUE, "o"),
-       ("comp", "compressed (half/half)", S.ORANGE, "s"), ("comb", "combined", S.AQUA, "D")]
+EST = [("comb", "combined estimator (noise-robust)", S.BLUE, "o")]   # only the combined estimator is shown (user, 12/07)
 PAR = ["8 params (Mmin,b1 marginalized)", "6 cosmo (nuisance fixed)"]
 S.use()
 fig, axs = plt.subplots(2, 2, figsize=(S.TWO * 0.8, 3.6), sharex=True)
@@ -33,7 +33,7 @@ for j, (fn, pl) in enumerate([("fisher_cw_noprior.json", "no prior"), ("fisher_c
         for k, (e, lab, colr, mk) in enumerate(EST):
             for p, (probe, pn) in enumerate(PROBES):
                 lo, med, hi = d[probe][f"{par} | {pl} | {e}"][0]
-                ax.errorbar(p + (k - 1.5) * 0.15, med, yerr=[[med - lo], [hi - med]], fmt=mk, color=colr, ms=4,
+                ax.errorbar(p, med, yerr=[[med - lo], [hi - med]], fmt=mk, color=colr, ms=4,
                             lw=1, capsize=0, label=lab if p == 0 else None)
                 tab.append([pl, par, pn, e, lo, med, hi])
         ax.set_yscale("log")
@@ -44,5 +44,5 @@ for ax in axs[1]:
     ax.set_xticks(range(3)); ax.set_xticklabels([pn for _, pn in PROBES])
 fig.tight_layout()
 h, l = axs[0, 0].get_legend_handles_labels()
-fig.legend(h, l, loc="upper center", ncol=4, bbox_to_anchor=(0.5, 1.06))
+fig.legend(h, l, loc="upper center", ncol=1, bbox_to_anchor=(0.5, 1.04))
 S.save(fig, "figA1_fisher_noise", tab, ["prior", "parameters", "probe", "estimator", "p16", "median", "p84"])
