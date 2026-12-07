@@ -1,0 +1,65 @@
+{
+ "tag": "pkbk_mlp_wfixed_local300_asinh_planck",
+ "fiducial_ZA": {
+  "r300-499z | ref 2LPT | emu_dir_fidC": 0.98,
+  "r300-499z | ref 2LPT | emu_dir_refC": 0.98,
+  "r300-499z | ref 2LPT | ZAdiff_dir_refC": 1.054,
+  "r300-499z | ref ZA | emu_dir_fidC": 1.035,
+  "r300-499z | ref ZA | emu_dir_refC": 1.094,
+  "r300-499z | ref ZA | ZAdiff_dir_refC": 1.091,
+  "r400-499x3 | ref 2LPT | emu_dir_fidC": 0.921,
+  "r400-499x3 | ref 2LPT | emu_dir_refC": 0.921,
+  "r400-499x3 | ref 2LPT | ZAdiff_dir_refC": 0.992,
+  "r400-499x3 | ref ZA | emu_dir_fidC": 0.973,
+  "r400-499x3 | ref ZA | emu_dir_refC": 0.973,
+  "r400-499x3 | ref ZA | ZAdiff_dir_refC": 0.973
+ },
+ "Mnu_p": {
+  "r300-499z | ref 2LPT | emu_dir_fidC": 1.084,
+  "r300-499z | ref 2LPT | emu_dir_refC": 1.084,
+  "r300-499z | ref 2LPT | ZAdiff_dir_refC": 1.071,
+  "r300-499z | ref ZA | emu_dir_fidC": 1.102,
+  "r300-499z | ref ZA | emu_dir_refC": 1.125,
+  "r300-499z | ref ZA | ZAdiff_dir_refC": 1.093,
+  "r400-499x3 | ref 2LPT | emu_dir_fidC": 0.986,
+  "r400-499x3 | ref 2LPT | emu_dir_refC": 0.986,
+  "r400-499x3 | ref 2LPT | ZAdiff_dir_refC": 0.981,
+  "r400-499x3 | ref ZA | emu_dir_fidC": 1.002,
+  "r400-499x3 | ref ZA | emu_dir_refC": 1.007,
+  "r400-499x3 | ref ZA | ZAdiff_dir_refC": 0.972
+ },
+ "Mnu_pp": {
+  "r300-499z | ref 2LPT | emu_dir_fidC": 1.245,
+  "r300-499z | ref 2LPT | emu_dir_refC": 1.245,
+  "r300-499z | ref 2LPT | ZAdiff_dir_refC": 1.184,
+  "r300-499z | ref ZA | emu_dir_fidC": 1.221,
+  "r300-499z | ref ZA | emu_dir_refC": 1.247,
+  "r300-499z | ref ZA | ZAdiff_dir_refC": 1.196,
+  "r400-499x3 | ref 2LPT | emu_dir_fidC": 1.044,
+  "r400-499x3 | ref 2LPT | emu_dir_refC": 1.044,
+  "r400-499x3 | ref 2LPT | ZAdiff_dir_refC": 1.012,
+  "r400-499x3 | ref ZA | emu_dir_fidC": 1.024,
+  "r400-499x3 | ref ZA | emu_dir_refC": 1.007,
+  "r400-499x3 | ref ZA | ZAdiff_dir_refC": 0.985
+ },
+ "Mnu_ppp": {
+  "r300-499z | ref 2LPT | emu_dir_fidC": 1.374,
+  "r300-499z | ref 2LPT | emu_dir_refC": 1.374,
+  "r300-499z | ref 2LPT | ZAdiff_dir_refC": 1.277,
+  "r300-499z | ref ZA | emu_dir_fidC": 1.351,
+  "r300-499z | ref ZA | emu_dir_refC": 1.326,
+  "r300-499z | ref ZA | ZAdiff_dir_refC": 1.239,
+  "r400-499x3 | ref 2LPT | emu_dir_fidC": 1.228,
+  "r400-499x3 | ref 2LPT | emu_dir_refC": 1.228,
+  "r400-499x3 | ref 2LPT | ZAdiff_dir_refC": 1.05,
+  "r400-499x3 | ref ZA | emu_dir_fidC": 1.208,
+  "r400-499x3 | ref ZA | emu_dir_refC": 1.174,
+  "r400-499x3 | ref ZA | ZAdiff_dir_refC": 0.993
+ },
+ "used_cov_var_along_fig5_dir_at_0.4eV_over_2LPT": {
+  "fiducial_ZA": 1.017,
+  "Mnu_p": 1.067,
+  "Mnu_pp": 1.102,
+  "Mnu_ppp": 1.262
+ }
+}

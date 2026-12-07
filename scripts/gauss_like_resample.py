@@ -43,6 +43,12 @@ ap.add_argument("--save-flat", action="store_true",
 ap.add_argument("--out-dir", default=None, help="write outputs here instead of runs/nle/<tag> (created if missing)")
 ap.add_argument("--dlogc", default="dlogC", choices=["dlogC", "dlogC_half1", "dlogC_half2"],
                 help="--cov full: derivatives of log C from all realizations or from one half (stability check)")
+ap.add_argument("--shape", default="gauss", choices=["gauss", "kde"],
+                help="kde (with --cov interp): replace the normal shape by the simulations' empirical shape. The residual "
+                     "is whitened with the Cholesky factor of C_interp(Mnu); each whitened component gets the 1D kernel "
+                     "density of the whitened residuals of the ZA set (realizations 400-499 x 3 axes, Scott bandwidth, "
+                     "rescaled to unit variance); log densities linearly interpolated in Mnu between the sets. Captures "
+                     "the marginal skewness / kurtosis in the whitened basis, not co-skewness between components")
 ap.add_argument("--clip-steps", type=float, default=0.0,
                 help="--cov full: clamp |theta_k - theta_fid,k| to this many derivative steps (0 = no clamp)")
 ap.add_argument("--cov", default="fid", choices=["fid", "za", "interp", "full"],
@@ -102,11 +108,15 @@ else:
 prec = hartlap_precision(t_cov)
 if args.cov != "fid":
     MK = np.array(list(TRUE.values()))
-    Cz = []
+    Cz, ZW = [], []
     for c in TRUE:
         tz = compress(c, range(400, 500), (0, 1, 2)); n_, p_ = tz.shape
+        ZW.append(np.linalg.solve(np.linalg.cholesky(np.cov(tz, rowvar=False)), (tz - tz.mean(0)).T).T)
         Cz.append(np.cov(tz, rowvar=False) * (n_ - 1) / (n_ - p_ - 2))      # Hartlap: inv of this = debiased precision
     Cz = np.array(Cz)
+    ZW = np.array(ZW)                                         # (4 sets, n, 7) whitened residuals of the sims
+    HB = ZW.shape[1] ** (-1 / 5)                              # Scott bandwidth (unit-variance data, 1D)
+    AS = 1 / np.sqrt(1 + HB ** 2)                             # kernel-density variance 1 + h^2 -> rescale to 1
     if args.cov == "za":
         prec = np.linalg.inv(Cz[0])
     Cf_ = np.linalg.inv(hartlap_precision(t_cov))
@@ -134,6 +144,21 @@ def cov_terms_full(th):
     ev, V = np.linalg.eigh(L)
     P = np.einsum("nik,nk,njk->nij", V, np.exp(-ev), V)
     return P, ev.sum(1)
+
+
+def kde_loglike(r, mnu):
+    """log p(t|theta) with the simulations' marginal shape in the whitened basis of C_interp(Mnu) (--shape kde)"""
+    m = np.clip(mnu, MK[0], MK[-1])
+    k = np.clip(np.searchsorted(MK, m, side="right") - 1, 0, len(MK) - 2)
+    w = (m - MK[k]) / (MK[k + 1] - MK[k])
+    Cm = (1 - w)[:, None, None] * Cz[k] + w[:, None, None] * Cz[k + 1]
+    L = np.linalg.cholesky(Cm)
+    z = np.linalg.solve(L, r[..., None])[..., 0]                          # (n, 7)
+    def logf(kk):                                                         # (n, 7) per-component log density, set kk
+        d = (z[:, None, :] - AS * ZW[kk]) / (HB * AS)                     # (n, nsim, 7)
+        return np.logaddexp.reduce(-0.5 * d ** 2, axis=1) - np.log(ZW.shape[1] * HB * AS * np.sqrt(2 * np.pi))
+    f = (1 - w)[:, None] * logf(k) + w[:, None] * logf(k + 1)
+    return f.sum(1) - np.log(np.abs(np.diagonal(L, axis1=1, axis2=2))).sum(1)
 
 
 def cov_terms(mnu):
@@ -207,8 +232,11 @@ def make_logpost(x_obs, mnu_true, j=0):
         if inside.any():
             r = x_obs - mu(full[inside])
             if args.cov in ("interp", "full"):
-                P_, ld_ = cov_terms(full[inside][:, 5]) if args.cov == "interp" else cov_terms_full(full[inside])
-                lp[inside] = -0.5 * np.einsum("ni,nij,nj->n", r, P_, r) - 0.5 * ld_
+                if args.shape == "kde":
+                    lp[inside] = kde_loglike(r, full[inside][:, 5])
+                else:
+                    P_, ld_ = cov_terms(full[inside][:, 5]) if args.cov == "interp" else cov_terms_full(full[inside])
+                    lp[inside] = -0.5 * np.einsum("ni,nij,nj->n", r, P_, r) - 0.5 * ld_
             else:
                 lp[inside] = -0.5 * np.einsum("ni,ij,nj->n", r, prec, r)
             if idx:
@@ -220,6 +248,8 @@ def make_logpost(x_obs, mnu_true, j=0):
 
 
 cs = "" if args.cov == "fid" else f"_cov{args.cov}"
+if args.shape == "kde":
+    cs += "_kde"
 if args.cov == "full":
     cs += ("" if args.dlogc == "dlogC" else "_" + args.dlogc.split("_")[1]) + (f"_clip{args.clip_steps:g}" if args.clip_steps else "")
 res = {"tag": args.tag, "emu": args.emu, "cov": args.cov, "prior": args.prior, "nwalk": args.nwalk, "nstep": args.nstep,
