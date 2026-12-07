@@ -1,0 +1,236 @@
+{
+ "tag": "bk_mlp_wfixed_local300_asinh_planck",
+ "n_per_set": {
+  "fiducial": 1500,
+  "Om_p": 1500,
+  "Om_m": 1500,
+  "Ob2_p": 1500,
+  "Ob2_m": 1500,
+  "h_p": 1500,
+  "h_m": 1500,
+  "ns_p": 1500,
+  "ns_m": 1500,
+  "s8_p": 1500,
+  "s8_m": 1500,
+  "fiducial_ZA": 300,
+  "Mnu_p": 300,
+  "Mnu_pp": 300,
+  "Mnu_ppp": 300
+ },
+ "diag": {
+  "fiducial": {
+   "ref": "fiducial",
+   "var_ratio_info_dir": {
+    "Om": 1.0,
+    "Ob": 1.0,
+    "h": 1.0,
+    "ns": 1.0,
+    "s8": 1.0,
+    "Mnu": 1.0
+   },
+   "mahal_mean_refC": 6.96
+  },
+  "Om_p": {
+   "ref": "fiducial",
+   "var_ratio_info_dir": {
+    "Om": 0.885,
+    "Ob": 0.858,
+    "h": 0.849,
+    "ns": 0.886,
+    "s8": 1.18,
+    "Mnu": 0.968
+   },
+   "mahal_mean_refC": 7.71
+  },
+  "Om_m": {
+   "ref": "fiducial",
+   "var_ratio_info_dir": {
+    "Om": 1.042,
+    "Ob": 1.155,
+    "h": 1.113,
+    "ns": 1.073,
+    "s8": 0.96,
+    "Mnu": 0.995
+   },
+   "mahal_mean_refC": 8.57
+  },
+  "Ob2_p": {
+   "ref": "fiducial",
+   "var_ratio_info_dir": {
+    "Om": 1.004,
+    "Ob": 1.004,
+    "h": 1.002,
+    "ns": 0.993,
+    "s8": 0.978,
+    "Mnu": 0.992
+   },
+   "mahal_mean_refC": 7.08
+  },
+  "Ob2_m": {
+   "ref": "fiducial",
+   "var_ratio_info_dir": {
+    "Om": 0.947,
+    "Ob": 0.948,
+    "h": 0.937,
+    "ns": 0.946,
+    "s8": 1.066,
+    "Mnu": 0.983
+   },
+   "mahal_mean_refC": 7.07
+  },
+  "h_p": {
+   "ref": "fiducial",
+   "var_ratio_info_dir": {
+    "Om": 0.925,
+    "Ob": 0.894,
+    "h": 0.893,
+    "ns": 0.918,
+    "s8": 1.1,
+    "Mnu": 0.983
+   },
+   "mahal_mean_refC": 7.29
+  },
+  "h_m": {
+   "ref": "fiducial",
+   "var_ratio_info_dir": {
+    "Om": 0.988,
+    "Ob": 0.985,
+    "h": 0.979,
+    "ns": 0.949,
+    "s8": 0.915,
+    "Mnu": 0.972
+   },
+   "mahal_mean_refC": 7.27
+  },
+  "ns_p": {
+   "ref": "fiducial",
+   "var_ratio_info_dir": {
+    "Om": 0.96,
+    "Ob": 0.955,
+    "h": 0.949,
+    "ns": 1.004,
+    "s8": 1.191,
+    "Mnu": 0.968
+   },
+   "mahal_mean_refC": 7.82
+  },
+  "ns_m": {
+   "ref": "fiducial",
+   "var_ratio_info_dir": {
+    "Om": 0.964,
+    "Ob": 0.983,
+    "h": 0.966,
+    "ns": 0.929,
+    "s8": 0.89,
+    "Mnu": 0.954
+   },
+   "mahal_mean_refC": 7.57
+  },
+  "s8_p": {
+   "ref": "fiducial",
+   "var_ratio_info_dir": {
+    "Om": 0.923,
+    "Ob": 0.929,
+    "h": 0.925,
+    "ns": 0.957,
+    "s8": 1.117,
+    "Mnu": 0.967
+   },
+   "mahal_mean_refC": 7.22
+  },
+  "s8_m": {
+   "ref": "fiducial",
+   "var_ratio_info_dir": {
+    "Om": 1.004,
+    "Ob": 1.02,
+    "h": 0.995,
+    "ns": 0.957,
+    "s8": 0.977,
+    "Mnu": 1.023
+   },
+   "mahal_mean_refC": 7.86
+  },
+  "fiducial_ZA": {
+   "ref": "fiducial_ZA",
+   "var_ratio_info_dir": {
+    "Om": 1.0,
+    "Ob": 1.0,
+    "h": 1.0,
+    "ns": 1.0,
+    "s8": 1.0,
+    "Mnu": 1.0
+   },
+   "mahal_mean_refC": 6.79
+  },
+  "Mnu_p": {
+   "ref": "fiducial_ZA",
+   "var_ratio_info_dir": {
+    "Om": 0.999,
+    "Ob": 1.042,
+    "h": 1.041,
+    "ns": 1.058,
+    "s8": 1.035,
+    "Mnu": 0.93
+   },
+   "mahal_mean_refC": 7.1
+  },
+  "Mnu_pp": {
+   "ref": "fiducial_ZA",
+   "var_ratio_info_dir": {
+    "Om": 0.954,
+    "Ob": 0.952,
+    "h": 0.963,
+    "ns": 0.966,
+    "s8": 0.91,
+    "Mnu": 0.92
+   },
+   "mahal_mean_refC": 7.12
+  },
+  "Mnu_ppp": {
+   "ref": "fiducial_ZA",
+   "var_ratio_info_dir": {
+    "Om": 1.04,
+    "Ob": 1.078,
+    "h": 1.086,
+    "ns": 1.125,
+    "s8": 0.957,
+    "Mnu": 0.904
+   },
+   "mahal_mean_refC": 9.23
+  }
+ },
+ "model_var_ratio_at_offset": {
+  "Om+0.05": {
+   "all": 1.055,
+   "half1": 1.406,
+   "half2": 1.045
+  },
+  "Ob+0.005": {
+   "all": 1.108,
+   "half1": 1.127,
+   "half2": 1.102
+  },
+  "h+0.1": {
+   "all": 1.366,
+   "half1": 1.239,
+   "half2": 1.559
+  },
+  "ns+0.1": {
+   "all": 2.835,
+   "half1": 3.133,
+   "half2": 2.845
+  },
+  "s8+0.1": {
+   "all": 4.246,
+   "half1": 5.321,
+   "half2": 4.033
+  }
+ },
+ "split_half_rel_diff_dlogC": {
+  "Om": 0.42,
+  "Ob": 0.85,
+  "h": 0.56,
+  "ns": 0.42,
+  "s8": 0.51
+ }
+}

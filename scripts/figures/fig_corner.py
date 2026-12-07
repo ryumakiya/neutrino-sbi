@@ -40,6 +40,7 @@ FID = np.array([0.3175, 0.049, 0.6711, 0.9624, 0.834, 0.0])
 MTRUE = {"Mnu_p": 0.1, "Mnu_ppp": 0.4}
 LIKES = [("nle", "NLE", S.BLUE, "-"), ("gauss_fid", "Gaussian, constant C", S.ORANGE, "--"),
          ("gauss_interp", r"Gaussian, C($M_\nu$) interpolated", S.VIOLET, ":")]
+FULL = ("gauss_full", r"Gaussian, C(all params), log-linear", S.GREEN, "-.")   # scripts/cov_theta.py
 # prior key -> (file prefix, label)
 PRIORS = {"Bshift": ("B_shift", "Planck 6 params incl. $M_\\nu$,\nprior mean shifted from truth (+)"),
           "B4": ("B4", "Planck on $\\Omega_{\\rm m},\\Omega_{\\rm b},h,n_{\\rm s}$ only;\n$\\sigma_8$, $M_\\nu$ flat"),
@@ -54,7 +55,8 @@ def path(stat, like, cosmo, prior):
     d = os.path.join(CORNER, S.TAG[stat])
     pf = PRIORS[prior][0]
     return os.path.join(d, {"nle": f"flat_{pf}_{cosmo}.npz", "gauss_fid": f"gauss_mlp_{pf}_{cosmo}_flat.npz",
-                            "gauss_interp": f"gauss_mlp_covinterp_{pf}_{cosmo}_flat.npz"}[like])
+                            "gauss_interp": f"gauss_mlp_covinterp_{pf}_{cosmo}_flat.npz",
+                            "gauss_full": f"gauss_mlp_covfull_{pf}_{cosmo}_flat.npz"}[like])
 
 
 def prior_centre(stat, cosmo, prior, j):
@@ -63,9 +65,9 @@ def prior_centre(stat, cosmo, prior, j):
     return np.array(S.load_rows(f)[j]["prior_mu"])
 
 
-def load(stat, cosmo, prior, j):
+def load(stat, cosmo, prior, j, likes=LIKES):
     out = {}
-    for like, *_ in LIKES:
+    for like, *_ in likes:
         f = path(stat, like, cosmo, prior)
         if not os.path.exists(f):
             return None
@@ -82,8 +84,10 @@ def levels(H, fr=(0.95, 0.68)):
     return sorted(set(lv))
 
 
-def corner(stat, cosmo, prior, j, pdf=False):
-    D = load(stat, cosmo, prior, j)
+def corner(stat, cosmo, prior, j, pdf=False, full=False):
+    """full=True: add the Gaussian likelihood with the all-parameter covariance as a 4th contour (file suffix _full)"""
+    likes = LIKES + [FULL] if full else LIKES
+    D = load(stat, cosmo, prior, j, likes)
     if D is None:
         return []
     truth = FID.copy(); truth[5] = MTRUE[cosmo]
@@ -97,7 +101,7 @@ def corner(stat, cosmo, prior, j, pdf=False):
     edges = [np.linspace(lo_[k], hi_[k], NB + 1) for k in range(6)]
     fig, axs = plt.subplots(6, 6, figsize=(S.TWO, S.TWO))
     rows = []
-    for like, lab, col, ls in LIKES:
+    for like, lab, col, ls in likes:
         x = D[like]
         for a in range(6):
             for b in range(6):
@@ -138,8 +142,8 @@ def corner(stat, cosmo, prior, j, pdf=False):
             elif b > 0 or a == 0:
                 if a != b:
                     ax.set_yticklabels([])
-    handles = [plt.Line2D([], [], color=c, ls=ls, lw=1.2) for _, _, c, ls in LIKES]
-    fig.legend(handles, [l for _, l, _, _ in LIKES], loc="upper right", bbox_to_anchor=(0.97, 0.97), fontsize=8)
+    handles = [plt.Line2D([], [], color=c, ls=ls, lw=1.2) for _, _, c, ls in likes]
+    fig.legend(handles, [l for _, l, _, _ in likes], loc="upper right", bbox_to_anchor=(0.97, 0.97), fontsize=8)
     if prior == "Bshift":
         pc = prior_centre(stat, cosmo, prior, j)
         for a in range(6):
@@ -149,13 +153,13 @@ def corner(stat, cosmo, prior, j, pdf=False):
     fig.text(0.97, 0.80, f"{STAT_LABEL[stat]}, true $M_\\nu$ = {MTRUE[cosmo]} eV\n{PRIORS[prior][1]}\n"
                          f"test realization {300 + j} (z axis)\ncontours: 68%, 95%", ha="right", va="top", fontsize=8)
     fig.subplots_adjust(wspace=0.06, hspace=0.06)
-    name = f"corner_{stat}_{cosmo}_{prior}_r{300 + j}"
+    name = f"corner_{stat}_{cosmo}_{prior}_r{300 + j}" + ("_full" if full else "")
     os.makedirs(os.path.join(S.OUT, "corner"), exist_ok=True)
     fig.savefig(os.path.join(S.OUT, "corner", name + ".png"), dpi=200, bbox_inches="tight")
     if pdf:
         fig.savefig(os.path.join(S.OUT, name + ".pdf"), bbox_inches="tight")
         fig.savefig(os.path.join(S.OUT, name + ".png"), dpi=200, bbox_inches="tight")
-    if prior in ("Bshift", "B4") and j == 0:          # for the draft page (docs/figures, kept in git)
+    if (prior in ("Bshift", "B4") or full) and j == 0:          # for the draft page (docs/figures, kept in git)
         os.makedirs(os.path.join(S.ROOT, "docs", "figures"), exist_ok=True)
         fig.savefig(os.path.join(S.ROOT, "docs", "figures", name + ".png"), dpi=200, bbox_inches="tight")
     plt.close(fig)
@@ -170,6 +174,9 @@ cases = ([(sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]))] if len(sys.
 allrows = []
 for cs in cases:
     allrows += corner(*cs, pdf=cs in MAIN)
+if len(sys.argv) <= 4:                            # 4-contour versions where the all-parameter covariance runs exist
+    for cs in [(s, c, p, j) for s in ("pkbk", "bk") for c in MTRUE for p in ("none", "Bshift", "B4") for j in range(3)]:
+        corner(*cs, full=True)
 if len(sys.argv) <= 4 and allrows:
     tab = {}
     for st, c, p, r, pn, like, m, sd, n in allrows:

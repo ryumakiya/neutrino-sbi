@@ -28,7 +28,8 @@ from neutrino_sbi.nle import NWLH_HIGH, NWLH_LOW, PARAM_NAMES
 
 ap = argparse.ArgumentParser()
 ap.add_argument("tag"); ap.add_argument("--emu", default="mlp", choices=["quad", "mlp"])
-ap.add_argument("--prior", default="B", choices=["A", "B", "none", "B4"])
+ap.add_argument("--prior", default="B", choices=["A", "B", "none", "B4", "P5"])
+ap.add_argument("--fix-mnu", action="store_true", help="LCDM mode: fix Mnu to the fiducial value 0 in the inference (free: Om, Ob, h, ns, s8); per-parameter mean/std/rank saved in rows")
 ap.add_argument("--shift-prior", action="store_true", help="as in resample_nle.py: shift the Planck prior mean by a draw from the same covariance (seed 9000 + test index)")
 ap.add_argument("--nwalk", type=int, default=32); ap.add_argument("--nstep", type=int, default=6000)
 ap.add_argument("--ntest", type=int, default=100); ap.add_argument("--ncov", type=int, default=15000)
@@ -40,11 +41,17 @@ ap.add_argument("--save-flat", action="store_true",
                 help="also save each test's thinned, post-burn-in flat chain of all free parameters to "
                      "gauss_<emu><cov>_<prior><suffix>_<set>_flat.npz (keys s0, s1, ...; columns = free parameters)")
 ap.add_argument("--out-dir", default=None, help="write outputs here instead of runs/nle/<tag> (created if missing)")
-ap.add_argument("--cov", default="fid", choices=["fid", "za", "interp"],
+ap.add_argument("--dlogc", default="dlogC", choices=["dlogC", "dlogC_half1", "dlogC_half2"],
+                help="--cov full: derivatives of log C from all realizations or from one half (stability check)")
+ap.add_argument("--clip-steps", type=float, default=0.0,
+                help="--cov full: clamp |theta_k - theta_fid,k| to this many derivative steps (0 = no clamp)")
+ap.add_argument("--cov", default="fid", choices=["fid", "za", "interp", "full"],
                 help="fid: constant C from the fiducial (2LPT) sims; za: constant C from fiducial_ZA realizations "
                      "400-499 x 3 axes (ZA ICs, unused in training and testing); interp: C(Mnu) linearly interpolated "
                      "between the four ZA sets (realizations 400-499 x 3 axes each; Mnu clamped to [0, 0.4]), with the "
-                     "-1/2 ln|C| term; dependence on the other parameters ignored")
+                     "-1/2 ln|C| term; dependence on the other parameters ignored; full: matrix-log-linear model "
+                     "log C = log C_ZA(Mnu) [log-interpolated] + sum_k (theta_k - fid_k) dlogC/dtheta_k for the five "
+                     "LCDM parameters from the 2LPT +/- sets (scripts/cov_theta.py -> cov_theta.npz), with ln|C|")
 ap.add_argument("--min-n-over-tau", type=float, default=0.0)
 ap.add_argument("--max-nstep", type=int, default=48000)
 ap.add_argument("--planck", default="data/planck2018_base_mnu_plikHM_TTTEEE_lowl_lowE_lensing.npz")
@@ -59,6 +66,8 @@ if rargs.get("mnu_min") is not None:
     lo[5] = rargs["mnu_min"]
 FID = np.array([0.3175, 0.049, 0.6711, 0.9624, 0.834, 0.0, -1.0])
 free = [k for k in range(7) if not (rargs.get("fix_w") and PARAM_NAMES[k] == "w")]
+if args.fix_mnu:
+    free = [k for k in free if k != 5]
 pl = np.load(os.path.join(root, args.planck))
 out = args.out_dir or run
 os.makedirs(out, exist_ok=True)
@@ -103,6 +112,28 @@ if args.cov != "fid":
     Cf_ = np.linalg.inv(hartlap_precision(t_cov))
     print("ZA covariances (realizations 400-499 x 3 axes): diagonal / fiducial-2LPT diagonal per set:",
           (np.diagonal(Cz, axis1=1, axis2=2) / np.diag(Cf_)).round(2).tolist(), flush=True)
+
+
+if args.cov == "full":
+    CT = np.load(os.path.join(run, "cov_theta.npz"))
+    DLC, LCZ, FID5 = CT[args.dlogc], CT["logCz"], CT["fid"]
+    STEP5 = np.array([0.02, 0.004, 0.04, 0.04, 0.03])
+
+
+def cov_terms_full(th):
+    """precision (n,7,7) and ln|C| (n,) at full theta (n,7) for --cov full"""
+    m = np.clip(th[:, 5], MK[0], MK[-1])
+    k = np.clip(np.searchsorted(MK, m, side="right") - 1, 0, len(MK) - 2)
+    w = (m - MK[k]) / (MK[k + 1] - MK[k])
+    L = (1 - w)[:, None, None] * LCZ[k] + w[:, None, None] * LCZ[k + 1]
+    off = th[:, :5] - FID5
+    if args.clip_steps:
+        off = np.clip(off, -args.clip_steps * STEP5, args.clip_steps * STEP5)
+    L = L + np.einsum("nk,kij->nij", off, DLC)
+    L = 0.5 * (L + np.transpose(L, (0, 2, 1)))
+    ev, V = np.linalg.eigh(L)
+    P = np.einsum("nik,nk,njk->nij", V, np.exp(-ev), V)
+    return P, ev.sum(1)
 
 
 def cov_terms(mnu):
@@ -161,6 +192,8 @@ def make_logpost(x_obs, mnu_true, j=0):
         idx, pp, pm = [], None, None
     elif args.prior == "A":
         idx, pp, pm = list(range(5)), np.linalg.inv(pl["cov"]), FID[:5]
+    elif args.prior == "P5":          # Planck 6x6 conditioned on Mnu = 0 (precision sub-block), centred on the truth
+        idx, pp, pm = list(range(5)), np.linalg.inv(pl["cov6"])[:5, :5], FID[:5].copy()
     elif args.prior == "B4":          # Planck on (Om, Ob, h, ns) only; s8, Mnu box only
         idx, pp, pm = list(range(4)), np.linalg.inv(pl["cov6"][:4, :4]), FID[:4].copy()
     else:
@@ -173,8 +206,8 @@ def make_logpost(x_obs, mnu_true, j=0):
         lp = np.full(len(p), -np.inf)
         if inside.any():
             r = x_obs - mu(full[inside])
-            if args.cov == "interp":
-                P_, ld_ = cov_terms(full[inside][:, 5])
+            if args.cov in ("interp", "full"):
+                P_, ld_ = cov_terms(full[inside][:, 5]) if args.cov == "interp" else cov_terms_full(full[inside])
                 lp[inside] = -0.5 * np.einsum("ni,nij,nj->n", r, P_, r) - 0.5 * ld_
             else:
                 lp[inside] = -0.5 * np.einsum("ni,ij,nj->n", r, prec, r)
@@ -187,6 +220,8 @@ def make_logpost(x_obs, mnu_true, j=0):
 
 
 cs = "" if args.cov == "fid" else f"_cov{args.cov}"
+if args.cov == "full":
+    cs += ("" if args.dlogc == "dlogC" else "_" + args.dlogc.split("_")[1]) + (f"_clip{args.clip_steps:g}" if args.clip_steps else "")
 res = {"tag": args.tag, "emu": args.emu, "cov": args.cov, "prior": args.prior, "nwalk": args.nwalk, "nstep": args.nstep,
        "emulator_bias_over_sigma": diag}
 for cosmo, mtrue in TRUE.items():
@@ -198,7 +233,8 @@ for cosmo, mtrue in TRUE.items():
     for j, x in enumerate(T):
         r = np.random.default_rng(5000 + j)
         p0 = np.array([FID[free]]) + 1e-3 * (hi[free] - lo[free]) * r.standard_normal((args.nwalk, len(free)))
-        p0[:, free.index(5)] = np.abs(p0[:, free.index(5)]) + 0.05
+        if 5 in free:
+            p0[:, free.index(5)] = np.abs(p0[:, free.index(5)]) + 0.05
         mv = [(emcee.moves.DEMove(), 0.4), (emcee.moves.DESnookerMove(), 0.1), (emcee.moves.StretchMove(), 0.5)] \
             if args.moves == "mix" else None
         lpf = make_logpost(x, mtrue, j)
@@ -212,11 +248,14 @@ for cosmo, mtrue in TRUE.items():
             tau = s.get_autocorr_time(tol=0, discard=n // 3)
         ch = s.get_chain(discard=n // 3, flat=True, thin=max(1, int(np.max(tau) // 2)))
         all_s.append(ch)
-        m = ch[:, free.index(5)]
+        th_true = FID.copy(); th_true[5] = mtrue
+        gen = {"mean_all": ch.mean(0).tolist(), "std_all": ch.std(0).tolist(),
+               "rank_all": (ch < th_true[free]).mean(0).tolist(), "free": free}
+        m = ch[:, free.index(5)] if 5 in free else np.zeros(1)
         rows.append({"mean": float(m.mean()), "std": float(m.std()), "ul95": float(np.quantile(m, 0.95)),
                      "rank": float((m < mtrue).mean()), "q": np.quantile(m, [0.025, 0.16, 0.5, 0.84, 0.975]).tolist(),
                      "nstep": n, "tau_max": float(np.max(tau)), "n_over_tau": float((n - n // 3) / np.max(tau)),
-                     "acc": float(np.mean(s.acceptance_fraction)), "prior_mu": lpf.prior_mu})
+                     "acc": float(np.mean(s.acceptance_fraction)), "prior_mu": lpf.prior_mu} | gen)
     d = {"n": len(rows), "sec_per_sim": round((time.time() - t0) / len(rows), 2),
          "mean_of_mnu_mean": float(np.mean([q["mean"] for q in rows])), "median_sigma": float(np.median([q["std"] for q in rows])),
          "median_ul95": float(np.median([q["ul95"] for q in rows])),

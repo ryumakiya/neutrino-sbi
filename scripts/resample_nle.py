@@ -24,7 +24,8 @@ from neutrino_sbi.nle import NWLH_HIGH, NWLH_LOW, PARAM_NAMES, nwlh_prior
 from sbi.inference import likelihood_estimator_based_potential
 
 ap = argparse.ArgumentParser()
-ap.add_argument("tag"); ap.add_argument("--prior", default="A", choices=["A", "B", "none", "B4"])
+ap.add_argument("tag"); ap.add_argument("--prior", default="A", choices=["A", "B", "none", "B4", "P5"])
+ap.add_argument("--fix-mnu", action="store_true", help="LCDM mode: fix Mnu to the fiducial value 0 in the inference (free: Om, Ob, h, ns, s8); per-parameter mean/std/rank saved in rows")
 ap.add_argument("--nwalk", type=int, default=32); ap.add_argument("--nstep", type=int, default=3000)
 ap.add_argument("--ntest", type=int, default=100)
 ap.add_argument("--moves", default="stretch", choices=["stretch", "de", "gauss", "mix"],
@@ -67,6 +68,8 @@ if rargs.get("mnu_min") is not None:
 prior = nwlh_prior(device=dev, mnu_min=rargs.get("mnu_min"))
 FID = np.array([0.3175, 0.049, 0.6711, 0.9624, 0.834, 0.0, -1.0])
 free = [k for k in range(7) if not (rargs.get("fix_w") and PARAM_NAMES[k] == "w")]
+if args.fix_mnu:
+    free = [k for k in free if k != 5]
 pl = np.load(os.path.join(root, args.planck))
 TRUE = {"fiducial_ZA": 0.0, "Mnu_p": 0.1, "Mnu_pp": 0.2, "Mnu_ppp": 0.4}
 
@@ -93,6 +96,8 @@ def make_logpost(x_obs, mnu_true, j=0):
         idx, prec, mu = [], np.zeros((0, 0)), np.zeros(0)
     elif args.prior == "A":
         idx, prec, mu = list(range(5)), np.linalg.inv(pl["cov"]), FID[:5]
+    elif args.prior == "P5":         # Planck 6x6 conditioned on Mnu = 0 (precision sub-block), centred on the truth
+        idx, prec, mu = list(range(5)), np.linalg.inv(pl["cov6"])[:5, :5], FID[:5].copy()
     elif args.prior == "B4":
         idx, prec, mu = list(range(4)), np.linalg.inv(pl["cov6"][:4, :4]), FID[:4].copy()
     else:
@@ -126,7 +131,8 @@ for cosmo, mtrue in TRUE.items():
     for j, x in enumerate(T):
         r = np.random.default_rng(5000 + j)
         p0 = np.array([FID[free]]) + 1e-3 * (hi[free] - lo[free]) * r.standard_normal((args.nwalk, len(free)))
-        p0[:, free.index(5)] = np.abs(p0[:, free.index(5)]) + 0.05
+        if 5 in free:
+            p0[:, free.index(5)] = np.abs(p0[:, free.index(5)]) + 0.05
         lpf = make_logpost(x, mtrue, j)
         if args.moves == "gauss":
             pil = emcee.EnsembleSampler(64, len(free), lpf, vectorize=True,
@@ -161,13 +167,16 @@ for cosmo, mtrue in TRUE.items():
             chains.append(s.get_chain(discard=n // 3, thin=args.save_chain)[:, :, free.index(5)].astype(np.float32))
         wlp = s.get_log_prob(discard=n // 3).mean(0)        # per-walker mean log posterior: stuck walkers stand out
         lp_gap = float(np.median(wlp) - np.min(wlp))
-        m = ch[:, free.index(5)]
+        th_true = FID.copy(); th_true[5] = mtrue
+        gen = {"mean_all": ch.mean(0).tolist(), "std_all": ch.std(0).tolist(),
+               "rank_all": (ch < th_true[free]).mean(0).tolist(), "free": free}
+        m = ch[:, free.index(5)] if 5 in free else np.zeros(1)
         q = float((m < mtrue).mean())
         rows.append({"mean": float(m.mean()), "std": float(m.std()), "ul95": float(np.quantile(m, 0.95)), "rank": q,
                      "q": np.quantile(m, [0.025, 0.16, 0.5, 0.84, 0.975]).tolist(),
                      "nstep": n, "lp_gap": lp_gap,
                      "tau_max": float(np.max(tau)), "n_over_tau": float((n - n // 3) / np.max(tau)),
-                     "acc": float(np.mean(s.acceptance_fraction)), "prior_mu": lpf.prior_mu})
+                     "acc": float(np.mean(s.acceptance_fraction)), "prior_mu": lpf.prior_mu} | gen)
         all_s.append(ch)
     dt = time.time() - t0
     d = {"n": len(rows), "sec_per_sim": round(dt / len(rows), 2),
