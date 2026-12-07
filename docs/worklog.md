@@ -1028,3 +1028,4 @@
 - resample_nle.py / gauss_like_resample.py に --fix-mnu(推論で Mν = 0、w = −1 を固定、5 パラメータ)と事前分布 P5(Planck 6×6 を Mν = 0 で条件付け = 精度行列の 5×5 部分。Mν なしのチェーンは手元にない)を追加。rows に全パラメータの平均・幅・順位を保存。
 - scripts/lcdm_runs.sh: fiducial_ZA 実現 300–399、P+B / B / P、Planck なし(混合ムーブ)と P5 中心ずらし(stretch)、NLE・ガウス(2LPT 一定 / ZA 一定)。出力 runs/lcdm/<tag>/。
 - 参照フィッシャー(scripts/fisher_lcdm.py、5 パラメータ、組み合わせ推定量の中央値): Planck なし P+B で Ωm 0.0047, Ωb 0.0077, h 0.063, ns 0.036, σ8 0.010。P5 込みでは Ωm 0.0019, Ωb 0.0002, h 0.0016, ns 0.0032, σ8 0.0046(P5 単独 Ωm 0.0075, h 0.0053, σ8 0.0059)。figures/fisher_lcdm.json。
+- 12/7 論文ドラフト v7.0 を反映(構成の組み直し: 手法→シミュレーション→ΛCDM→Mν→議論→まとめ、付録E に w。概要・はじめに・まとめの書き直し、6.3 節 S8、全パラメータ共分散の結果の追記)
