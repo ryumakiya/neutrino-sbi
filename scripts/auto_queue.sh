@@ -28,6 +28,10 @@ stage() {  # $1 = name, $2 = command, $3 = summary.md, $4 = commit message, rest
 }
 # stage 0: wait for the running sub-box measurement (GPU)
 while pgrep -f subbox_measure.py >/dev/null; do sleep 30; done
+# the measurement must cover realizations 0-499 of all 4 sets; otherwise (e.g. it was interrupted) measure again
+if ! $PY -c "import numpy as np,sys; sys.exit(0 if all(len(np.load(f'runs/subbox/{c}.npz')['full'])==500 for c in ['fiducial_ZA','Mnu_p','Mnu_pp','Mnu_ppp']) else 1)" 2>/dev/null; then
+  say "sub-box measurement incomplete -> measuring again (0-499)"; $PY scripts/subbox_measure.py 0 499 >> runs/auto_queue_subbox_measure.log 2>&1
+fi
 stage subbox_analysis "$PY scripts/subbox_analysis.py" runs/subbox/summary.md \
   "Sub-box feasibility (8 x 500 Mpc/h): correlations, skewness vs volume, timing" scripts/subbox_measure.py scripts/subbox_analysis.py
 cp runs/subbox/summary.json figures/subbox_summary.json 2>/dev/null; git add figures/subbox_summary.json 2>/dev/null
