@@ -1,6 +1,7 @@
 """[subbox_measure_all.py: all 3 axes, one set per call, checkpointed; output runs/subbox_all/<set>.npz with
 full [nreal, 3 axes, d], sub [nreal, 3 axes, 8, d], real, theta (nwLH: Cosmo_params.dat). RSD with the fiducial H(z) for
-every cosmology, as in the production measurements (neutrino_sbi.io.to_redshift_space default).]
+every cosmology; the line of sight is rotated onto the grid z axis so that P2 (which uses k_z) is
+correct for all three axes (before 12/9 the x/y-axis P2 used the wrong axis). RSD convention as in the production measurements (neutrino_sbi.io.to_redshift_space default).]
 
 Feasibility of splitting each 1 Gpc/h box into 8 sub-boxes of 500 Mpc/h (more, smaller-volume samples per
 parameter point). Measures redshift-space halo P0, P2 and B0 (M > 3.2e13, LOS = z axis) with ONE simple estimator
@@ -91,6 +92,7 @@ for i in range(first, last + 1):
     fa, sa = [], []
     for ax in AXES:
         pos = to_redshift_space(cat, axis=ax).astype(np.float64)
+        pos = pos[:, [a for a in range(3) if a != ax] + [ax]]          # line of sight -> grid z axis (P2 uses k_z)
         fa.append(est_full(cic(pos, 1000.0, 256)))
         sub = []
         for ix in (0, 1):
