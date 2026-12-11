@@ -25,6 +25,30 @@ from classy import Class  # noqa: E402
 root = "/home/ryu/work/neutrino-sbi"; od = os.path.join(root, "runs", "pt"); os.makedirs(od, exist_ok=True)
 A = np.load("/mnt/d_drive/quijote_data/stats/official_cache_fisher.npz")
 kall = np.load("/mnt/d_drive/quijote_data/stats/latin_hypercube_nwLH/pkRS_ax2/0.npz")["k"][:79]
+BINAVG = "--binavg" in sys.argv          # average the model over the discrete modes of each bin (half space, LOS z)
+KMIN = 0.02 if "--kmin02" in sys.argv else 0.0
+SUFFIX = ("_binavg" if BINAVG else "") + ("_kmin02" if KMIN else "")
+# Quijote/Pylians bins: floor(|n|) = j, independent (half-space) modes; mu = n_z / |n|
+_n = np.arange(-50, 51); _nx, _ny, _nz = np.meshgrid(_n, _n, _n, indexing="ij")
+_r = np.sqrt(_nx ** 2 + _ny ** 2 + _nz ** 2); _half = (_nz > 0) | ((_nz == 0) & (_ny > 0)) | ((_nz == 0) & (_ny == 0) & (_nx > 0))
+_j = np.floor(_r).astype(int); _KF = 2 * np.pi / 1000.0
+MODES = []
+for jj in range(1, 80):
+    m = _half & (_j == jj); kk = _r[m] * _KF; mu = _nz[m] / _r[m]
+    MODES.append((kk, mu))
+
+
+def binavg(P0, P2, P4):
+    """bin-average P(k, mu) = sum_l P_l(k) L_l(mu) over the discrete modes, then project on L_0 and 5 L_2"""
+    out0, out2 = np.zeros(len(P0)), np.zeros(len(P0))
+    for i, (kk, mu) in enumerate(MODES):
+        p0, p2, p4 = (np.interp(kk, kall, Q) for Q in (P0, P2, P4))
+        L2 = 0.5 * (3 * mu ** 2 - 1); L4 = (35 * mu ** 4 - 30 * mu ** 2 + 3) / 8
+        Pkm = p0 + p2 * L2 + p4 * L4
+        out0[i], out2[i] = Pkm.mean(), (5 * Pkm * L2).mean()
+    return out0, out2
+
+
 FIDc = dict(h=0.6711, Om=0.3175, Ob=0.049, ns=0.9624, s8=0.834, Mnu=0.0)
 SETS = {"fiducial_2LPT": 0.0, "fiducial_ZA": 0.0, "Mnu_p": 0.1, "Mnu_pp": 0.2, "Mnu_ppp": 0.4}
 Pcov = A["pk_cov"].astype(float)                                     # (15000, 158)
@@ -77,9 +101,13 @@ class Model:
 
     def at(self, nuis, s8, mnu):
         b1, b2, bG2, bG3, cs0, cs2, Psh, a0, b4 = nuis; h = FIDc["h"]; c = self.lin(s8, mnu)
-        P0 = c.pk_gg_l0(b1, b2, bG2, bG3, cs0, 0.0, 0.0, 0.0, b4) * h ** 3 + Psh + a0 * kall ** 2
-        P2 = c.pk_gg_l2(b1, b2, bG2, bG3, cs2, 0.0, b4) * h ** 3
-        return np.r_[P0, P2]
+        # this CLASS-PT version already returns (Mpc/h)^3 (k passed in 1/Mpc to initialize_output)
+        P0 = c.pk_gg_l0(b1, b2, bG2, bG3, cs0, 0.0, 0.0, 0.0, b4)
+        P2 = c.pk_gg_l2(b1, b2, bG2, bG3, cs2, 0.0, b4)
+        if BINAVG:
+            P4 = c.pk_gg_l4(b1, b2, bG2, bG3, 0.0, b4)
+            P0, P2 = binavg(P0, P2, P4)
+        return np.r_[P0 + Psh + a0 * kall ** 2, P2]
 
 
 M = Model()
@@ -89,7 +117,7 @@ out = {}
 for cname, mtrue in SETS.items():
     s8t = 1.0                                                      # amp truth
     for km in KM:
-        sel = np.r_[kall <= km, kall <= km]; d = DATA[cname][sel]; Ck = C1[np.ix_(sel, sel)]; Pk = np.linalg.inv(Ck)
+        sel = np.r_[(kall <= km) & (kall >= KMIN), (kall <= km) & (kall >= KMIN)]; d = DATA[cname][sel]; Ck = C1[np.ix_(sel, sel)]; Pk = np.linalg.inv(Ck)
         row = {"n_data": int(sel.sum())}
         for N in NB:
             L = np.linalg.cholesky(Pk * N)
@@ -105,13 +133,13 @@ for cname, mtrue in SETS.items():
                                     "shift_over_sigma": float((r2.x[-1] - s8t) / np.sqrt(cov[-1, -1])), "chi2": float((r2.fun ** 2).sum())}
         out[f"{cname}|kmax{km}"] = row
         print(cname, km, " ".join(f"N{N}: p={row[f'fixed_cosmo_N{N}']['p']:.3f} s8shift={row[f'free_s8_N{N}']['shift_over_sigma']:+.2f}" for N in NB), flush=True)
-        json.dump(out, open(os.path.join(od, "fit_P.json"), "w"), indent=1)
-L = ["### 摂動論(CLASS-PT、1 ループ P0・P2)の当てはめで k_max を決める(自動追記、scripts/pt_fit_P.py)", "",
+        json.dump(out, open(os.path.join(od, "fit_P" + SUFFIX + ".json"), "w"), indent=1)
+L = [f"### 摂動論(CLASS-PT、1 ループ P0・P2)の当てはめで k_max を決める(scripts/pt_fit_P.py{SUFFIX})", "",
      "シミュレーションの平均に、真の宇宙論で模型を当てはめ(バイアス・カウンター項・ショット項を自由に)、共分散を 1 Gpc/h の箱 N 個分(C/N)にしたときの χ² の p 値と、振幅 A_s を自由にしたときのずれ(統計誤差の何倍か)。", "",
      "| セット | k_max | p 値 N=1 / 10 / 100 / 1000 | A_s のずれ(σ)N=1 / 10 / 100 / 1000 |", "|---|---|---|---|"]
 for key, row in out.items():
     c, km = key.split("|")
     L.append(f"| {c} | {km[4:]} | " + " / ".join(f"{row[f'fixed_cosmo_N{N}']['p']:.3f}" for N in NB) + " | "
              + " / ".join(f"{row[f'free_s8_N{N}']['shift_over_sigma']:+.2f}" for N in NB) + " |")
-open(os.path.join(od, "fit_P.md"), "w", encoding="utf-8").write("\n".join(L) + "\n")
+open(os.path.join(od, "fit_P" + SUFFIX + ".md"), "w", encoding="utf-8").write("\n".join(L) + "\n")
 print("\n".join(L))
